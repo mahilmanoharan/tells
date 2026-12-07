@@ -56,6 +56,29 @@ struct SproutSceneTests {
         }
     }
 
+    @Test func theNoticeMotionPlaysOnlyInDriftingAndTakesOnePointFiveSeconds() {
+        let scene = makeScene()
+        scene.playNotice()
+        #expect(!scene.isPlayingNotice)
+        scene.setState(.drifting, animated: false)
+        scene.playNotice()
+        #expect(scene.isPlayingNotice)
+        #expect(scene.noticeDuration == SproutScene.noticeSeconds)
+        #expect(SproutScene.noticeSeconds == 1.5)
+    }
+
+    @Test func aNewStateEndsTheNoticeMotion() {
+        let scene = makeScene()
+        scene.setState(.drifting, animated: false)
+        scene.playNotice()
+        scene.setState(.scattered)
+        #expect(!scene.isPlayingNotice)
+        scene.setState(.drifting, animated: false)
+        scene.playNotice()
+        scene.setState(.normal, animated: false)
+        #expect(!scene.isPlayingNotice)
+    }
+
     @Test func asleepPausesAfterTheTransition() {
         let scene = makeScene()
         scene.setState(.asleep, animated: true)

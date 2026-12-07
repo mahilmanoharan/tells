@@ -41,23 +41,23 @@ struct SproutPose {
         case .normal:
             SproutPose(stemControl: CGPoint(x: 48, y: 51), stemTop: CGPoint(x: 48, y: 40), leafBase: CGPoint(x: 48, y: 42),
                        leftLeafAngle: 0, rightLeafAngle: 0, leafColor: RGB(0x5DBB63), potColor: RGB(0xC8724F),
-                       flowerScale: 0, markAlpha: [0, 0, 0, 0])
+                       flowerScale: 0, markAlpha: [0, 0, 0])
         case .drifting:
             SproutPose(stemControl: CGPoint(x: 50, y: 50), stemTop: CGPoint(x: 58, y: 44), leafBase: CGPoint(x: 58, y: 44),
                        leftLeafAngle: -55, rightLeafAngle: 65, leafColor: RGB(0x8DAA5A), potColor: RGB(0xC8724F),
-                       flowerScale: 0, markAlpha: [1, 0, 0, 0])
+                       flowerScale: 0, markAlpha: [1, 0, 0])
         case .scattered:
             SproutPose(stemControl: CGPoint(x: 46, y: 52), stemTop: CGPoint(x: 48, y: 40), leafBase: CGPoint(x: 48, y: 42),
                        leftLeafAngle: 22, rightLeafAngle: 32, leafColor: RGB(0x5DBB63), potColor: RGB(0xC8724F),
-                       flowerScale: 0, markAlpha: [0, 1, 0, 0])
+                       flowerScale: 0, markAlpha: [0, 0, 0])
         case .social:
             SproutPose(stemControl: CGPoint(x: 48, y: 48), stemTop: CGPoint(x: 48, y: 34), leafBase: CGPoint(x: 48, y: 46),
                        leftLeafAngle: -24, rightLeafAngle: 24, leafColor: RGB(0x4FC768), potColor: RGB(0xC8724F),
-                       flowerScale: 1, markAlpha: [0, 0, 1, 0])
+                       flowerScale: 1, markAlpha: [0, 1, 0])
         case .asleep:
             SproutPose(stemControl: CGPoint(x: 48, y: 52), stemTop: CGPoint(x: 48, y: 42), leafBase: CGPoint(x: 48, y: 44),
                        leftLeafAngle: 62, rightLeafAngle: -62, leafColor: RGB(0x5E8F62), potColor: RGB(0xA9654C),
-                       flowerScale: 0, markAlpha: [0, 0, 0, 1])
+                       flowerScale: 0, markAlpha: [0, 0, 1])
         }
     }
 
@@ -127,6 +127,8 @@ final class SproutScene: SKScene {
     func setState(_ newState: CompanionState, animated: Bool = true) {
         state = newState
         onStateChange?(newState)
+        root.removeAction(forKey: Self.noticeKey)
+        root.position.x = 0
         stopIdleMotion()
         setScenePaused(false)
         let target = SproutPose.target(for: newState)
@@ -327,7 +329,6 @@ final class SproutScene: SKScene {
 
         marks = [
             makeMark(stroked: tilde, haloed: true, fill: nil),
-            makeMark(stroked: ticks, haloed: true, fill: nil),
             makeMark(stroked: sparks, haloed: false, fill: NSColor(srgbRed: 1, green: 0xC8 / 255, blue: 0x3D / 255, alpha: 1)),
             makeMark(stroked: zz, haloed: true, fill: nil),
         ]
@@ -425,12 +426,10 @@ final class SproutScene: SKScene {
             markMotion[0].run(.repeatForever(drift))
         case .scattered:
             sway(degrees: 8, period: 0.6)
-            let flicker = SKAction.sequence([.fadeAlpha(to: 0.4, duration: 0.25), .fadeAlpha(to: 1, duration: 0.25)])
-            markMotion[1].run(.repeatForever(flicker))
         case .social:
             sway(degrees: 4, period: 2)
             let twinkle = SKAction.sequence([.scale(to: 0.7, duration: 0.5), .scale(to: 1.1, duration: 0.5)])
-            markMotion[2].run(.repeatForever(twinkle))
+            markMotion[1].run(.repeatForever(twinkle))
         case .asleep:
             break
         }

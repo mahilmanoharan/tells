@@ -166,6 +166,17 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
         panel.sceneView.sprout.setState(state, animated: animated)
     }
 
+    /// Plays the nudge notice motion. It plays only in the Drifting state, while the panel shows and the
+    /// scene runs, and not when the user asks the Mac to reduce motion.
+    // DEFAULT: D-108
+    @discardableResult
+    public func playNotice() -> Bool {
+        guard state == .drifting, panel.isVisible, !panel.sceneView.isPaused,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return false }
+        panel.sceneView.sprout.playNotice()
+        return true
+    }
+
     public func setVisible(_ isVisible: Bool) {
         if isVisible {
             placeOnFirstShow()

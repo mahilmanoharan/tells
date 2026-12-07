@@ -36,12 +36,29 @@ struct AppModelTests {
 
     private final class Clock {
         var date: Date
-        init(_ date: Date) { self.date = date }
+        /// The throwaway defaults suite of the model. It is removed when the test ends.
+        let suiteName: String
+        init(_ date: Date, suiteName: String = "tells.appmodel.nudge.\(UUID().uuidString)") {
+            self.date = date
+            self.suiteName = suiteName
+        }
+        deinit { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+    }
+
+    /// A defaults suite that is removed when the test ends.
+    private final class Throwaway {
+        let name = "tells.appmodel.test.\(UUID().uuidString)"
+        let defaults: UserDefaults
+        init() { defaults = UserDefaults(suiteName: name) ?? UserDefaults() }
+        deinit { UserDefaults.standard.removePersistentDomain(forName: name) }
     }
 
     private func makeModel(at date: Date) -> (AppModel, Clock) {
         let clock = Clock(date)
-        return (AppModel(now: { clock.date }, calendar: Self.utc), clock)
+        // A throwaway suite, so no test clears the real nudge keys in the standard defaults.
+        let suite = UserDefaults(suiteName: clock.suiteName) ?? .standard
+        let nudge = NudgeCoordinator(defaults: suite, calendar: Self.utc, isFullScreen: { false })
+        return (AppModel(now: { clock.date }, calendar: Self.utc, nudge: nudge), clock)
     }
 
     private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Date {
@@ -140,13 +157,14 @@ struct AppModelTests {
 
     @Test func deleteAllDataClearsTheStore() async throws {
         let (model, _) = makeModel(at: date(2026, 11, 21, 10))
+        let throwaway = Throwaway()
         let store = InMemoryFeatureStore()
         let day = TellsDay(yyyymmdd: 20261121)
         try await store.save(DailySummary(day: day, values: [:]))
         try await store.save(CheckIn(day: day, savedAt: date(2026, 11, 21, 9), scores: [.energy: 3]))
         model.store = store
 
-        try await model.deleteAllData()
+        try await model.deleteAllData(defaults: throwaway.defaults)
 
         #expect(try await store.dailySummaries(day...day).isEmpty)
         #expect(try await store.checkIns(day...day).isEmpty)
@@ -163,8 +181,16 @@ struct AppModelTests {
         defaults.set(2, forKey: "tells.youVsMac.practice.mac")
         defaults.set(20261121, forKey: "tells.youVsMac.forecastDay")
         defaults.set(4, forKey: "tells.youVsMac.forecastValue")
+        model.nudge.setEnabled(false)
+        model.nudge.setSensitivity(.high)
+        model.nudge.setQuietHours(QuietHours.suggested)
+        NudgeSettings(isEnabled: false, sensitivity: .high, quietHours: QuietHours.suggested).save(to: defaults)
+        model.nudge.recordDrift(isDrifting: true, now: date(2026, 11, 21, 10), today: model.today)
 
         try await model.deleteAllData(defaults: defaults)
+        #expect(model.nudge.periods(today: model.today).isEmpty)
+        #expect(model.nudge.settings == NudgeSettings())
+        for key in NudgeSettings.Key.all { #expect(defaults.object(forKey: key) == nil, "\(key)") }
 
         for key in ["tells.experiment.change", "tells.experiment.start", "tells.youVsMac.real.you",
                     "tells.youVsMac.practice.mac", "tells.youVsMac.forecastDay", "tells.youVsMac.forecastValue"] {
@@ -174,7 +200,8 @@ struct AppModelTests {
 
     @Test func deleteAllDataWithoutAStoreDoesNothing() async throws {
         let (model, _) = makeModel(at: date(2026, 11, 21, 10))
-        try await model.deleteAllData()
+        let throwaway = Throwaway()
+        try await model.deleteAllData(defaults: throwaway.defaults)
     }
 
     @Test func pauseAndResumeStopAndStartTheHub() async {
@@ -400,6 +427,24 @@ struct CompanionStateTests {
         await refresh.value
         #expect(model.companionState == .asleep)
     }
+
+    /// The older refresh reads old data and waits. The data changes. The newer refresh gives Scattered.
+    /// The older one must not set Normal when the gate opens.
+    @Test func anOlderRefreshCannotOverwriteANewerOne() async throws {
+        let slow = GatedStore()
+        let model = AppModel(now: { Self.noon }, calendar: Self.utc)
+        model.store = slow
+        await slow.closeGate(onlyFirstRead: true)
+        let older = Task { await model.refreshCompanionState() }
+        await slow.waitUntilBlocked()
+        try await slow.save(switchRow(minutesBefore: 5, count: 15))
+        let newer = Task { await model.refreshCompanionState() }
+        await newer.value
+        #expect(model.companionState == .scattered)
+        await slow.openGate()
+        await older.value
+        #expect(model.companionState == .scattered)
+    }
 }
 
 /// A store whose `appswitch` read waits at a gate. It makes a refresh slow, for the race test.
@@ -407,9 +452,10 @@ private actor GatedStore: FeatureStore {
     private let inner = InMemoryFeatureStore()
     private var isClosed = false
     private var isBlocked = false
+    private var blocksOnlyFirst = false
     private var waiter: CheckedContinuation<Void, Never>?
 
-    func closeGate() { isClosed = true }
+    func closeGate(onlyFirstRead: Bool = false) { isClosed = true; blocksOnlyFirst = onlyFirstRead }
     func openGate() { isClosed = false; waiter?.resume(); waiter = nil }
     func waitUntilBlocked() async { while !isBlocked { try? await Task.sleep(for: .milliseconds(2)) } }
 
@@ -417,6 +463,7 @@ private actor GatedStore: FeatureStore {
         let rows = try await inner.featureRows(sensor, in: interval)
         if sensor == .appswitch, isClosed {
             isBlocked = true
+            if blocksOnlyFirst { isClosed = false }   // a later read passes
             await withCheckedContinuation { waiter = $0 }
         }
         return rows
@@ -430,4 +477,194 @@ private actor GatedStore: FeatureStore {
     func save(_ checkIn: CheckIn) async throws { try await inner.save(checkIn) }
     func deleteExpired(today: TellsDay) async throws { try await inner.deleteExpired(today: today) }
     func deleteAll() async throws { try await inner.deleteAll() }
+}
+
+@MainActor
+struct NudgeWiringTests {
+    private static let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        return calendar
+    }()
+
+    private static let noon = utc.date(from: DateComponents(year: 2026, month: 11, day: 22, hour: 12)) ?? .distantPast
+
+    private final class Count { var notices = 0; var accept = true }
+
+    private func keyboardRow(at start: Date, median: Double) -> FeatureRow {
+        let values: FeatureVector = [FeatureName("keyboard.key_count"), FeatureName("keyboard.iki_median_ms")]
+            .enumerated().reduce(into: [:]) { result, item in
+                if let name = item.element { result[name] = [100, median][item.offset] }
+            }
+        return FeatureRow(sensor: .keyboard, schemaVersion: 1, windowStart: start, utcOffsetMinutes: 0,
+                          day: TellsDay(start.addingTimeInterval(-4 * 3600), calendar: Self.utc), coverageSeconds: 300, values: values)
+    }
+
+    /// 3 usable baseline days around 10:00, then 3 slow windows in the last 30 minutes before `reference`.
+    private func driftingStore(at reference: Date = Self.noon) async throws -> InMemoryFeatureStore {
+        let store = InMemoryFeatureStore()
+        for dayOffset in 1...3 {
+            let start = Self.noon.addingTimeInterval(-Double(dayOffset) * 86_400 - 2 * 3_600)
+            for index in 0..<12 { try await store.save(keyboardRow(at: start.addingTimeInterval(Double(index) * 300), median: 200 + Double(index) * 10)) }
+        }
+        for index in 0..<3 {
+            try await store.save(keyboardRow(at: reference.addingTimeInterval(-Double(25 - index * 5) * 60), median: 1_000))
+        }
+        return store
+    }
+
+    private func makeModel(quiet: QuietHours? = nil, fullScreen: Bool = false, enabled: Bool = true)
+        async throws -> (AppModel, Count, UserDefaults, () -> Void) {
+        let name = "tells.nudgewiring.test.\(UUID().uuidString)"
+        let suite = try #require(UserDefaults(suiteName: name))
+        let nudge = NudgeCoordinator(defaults: suite, calendar: Self.utc, isFullScreen: { fullScreen })
+        nudge.setQuietHours(quiet)
+        nudge.setEnabled(enabled)
+        let model = AppModel(now: { Self.noon }, calendar: Self.utc, nudge: nudge)
+        let store = try await driftingStore()
+        model.store = store
+        model.driftDetector = DriftDetector(store: store, calendar: Self.utc)
+        let count = Count()
+        model.onNudgeNotice = { count.notices += 1; return count.accept }
+        return (model, count, suite, { suite.removePersistentDomain(forName: name) })
+    }
+
+    @Test func aDriftStartShowsDriftingPlaysOneNoticeAndRecordsAPeriod() async throws {
+        let (model, count, _, clean) = try await makeModel()
+        defer { clean() }
+        await model.refreshCompanionState()
+        #expect(model.companionState == .drifting)
+        #expect(count.notices == 1)
+        #expect(model.nudge.periods(today: model.today) == [DriftPeriod(start: Self.noon, end: nil)])
+        await model.refreshCompanionState()
+        #expect(count.notices == 1)
+        #expect(model.nudge.periods(today: model.today).count == 1)
+    }
+
+    @Test func quietHoursKeepTheLookButPlayNoNotice() async throws {
+        let (model, count, _, clean) = try await makeModel(quiet: QuietHours(startMinute: 11 * 60, endMinute: 13 * 60))
+        defer { clean() }
+        await model.refreshCompanionState()
+        #expect(model.companionState == .drifting)
+        #expect(count.notices == 0)
+        #expect(model.nudge.periods(today: model.today).count == 1)
+    }
+
+    @Test func aFullScreenAppBlocksTheNotice() async throws {
+        let (model, count, _, clean) = try await makeModel(fullScreen: true)
+        defer { clean() }
+        await model.refreshCompanionState()
+        #expect(model.companionState == .drifting)
+        #expect(count.notices == 0)
+    }
+
+    @Test func theSwitchOffHidesTheLookAndTheNoticeAndOnShowsTheLookAtOnce() async throws {
+        let (model, count, _, clean) = try await makeModel(enabled: false)
+        defer { clean() }
+        await model.refreshCompanionState()
+        #expect(model.companionState == .normal)
+        #expect(count.notices == 0)
+        model.nudge.setEnabled(true)
+        for _ in 0..<400 where model.companionState != .drifting { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(model.companionState == .drifting)
+        #expect(count.notices == 0)   // the drift did not start now, so no notice
+    }
+
+    @Test func aNoticeTheCompanionRefusesDoesNotStartTheWait() async throws {
+        let (model, count, _, clean) = try await makeModel()
+        defer { clean() }
+        count.accept = false   // the panel is hidden, paused or Reduce Motion is on
+        await model.refreshCompanionState()
+        #expect(count.notices == 1)
+        #expect(model.nudge.canPlayNotice(now: Self.noon))
+    }
+
+    @Test func deleteAllDataResetsTheDetectorSoNoDriftComesBack() async throws {
+        let (model, count, _, clean) = try await makeModel()
+        defer { clean() }
+        await model.refreshCompanionState()
+        #expect(model.companionState == .drifting)
+        #expect(count.notices == 1)
+        let name = "tells.appmodel.del.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        try await model.deleteAllData(defaults: defaults)
+        await model.refreshCompanionState()
+        #expect(model.companionState == .normal)
+        #expect(model.nudge.periods(today: model.today).isEmpty)
+        #expect(count.notices == 1)
+    }
+
+    @Test func aPauseShowsAsleepAndPlaysNoNotice() async throws {
+        let (model, count, _, clean) = try await makeModel()
+        defer { clean() }
+        model.pauseUntilResumed()
+        await model.refreshCompanionState()
+        #expect(model.companionState == .asleep)
+        #expect(count.notices == 0)
+        #expect(model.nudge.periods(today: model.today).isEmpty)
+    }
+
+    @Test func aSensitivityChangeReachesTheDetector() async throws {
+        let (model, _, _, clean) = try await makeModel()
+        defer { clean() }
+        model.nudge.setSensitivity(.low)
+        let detector = try #require(model.driftDetector)
+        for _ in 0..<400 where await detector.sensitivity != .low { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await detector.sensitivity == .low)
+    }
+
+    @Test func deleteAllDataResetsNudgeAndDetectorEvenWhenStoreDeleteThrows() async throws {
+        struct Failure: Error {}
+        actor FailingDeleteStore: FeatureStore {
+            let inner: InMemoryFeatureStore
+            init(_ inner: InMemoryFeatureStore) { self.inner = inner }
+            func featureRows(_ sensor: SensorID?, in interval: DateInterval) async throws -> [FeatureRow] {
+                try await inner.featureRows(sensor, in: interval)
+            }
+            func dailyRows(_ days: ClosedRange<TellsDay>) async throws -> [DailyRow] { try await inner.dailyRows(days) }
+            func dailySummaries(_ days: ClosedRange<TellsDay>) async throws -> [DailySummary] {
+                try await inner.dailySummaries(days)
+            }
+            func checkIns(_ days: ClosedRange<TellsDay>) async throws -> [CheckIn] { try await inner.checkIns(days) }
+            func save(_ row: FeatureRow) async throws { try await inner.save(row) }
+            func save(_ row: DailyRow) async throws { try await inner.save(row) }
+            func save(_ summary: DailySummary) async throws { try await inner.save(summary) }
+            func save(_ checkIn: CheckIn) async throws { try await inner.save(checkIn) }
+            func deleteExpired(today: TellsDay) async throws { try await inner.deleteExpired(today: today) }
+            func deleteAll() async throws { throw Failure() }
+        }
+
+        let name = "tells.nudgewiring.faildelete.\(UUID().uuidString)"
+        let suite = try #require(UserDefaults(suiteName: name))
+        defer { suite.removePersistentDomain(forName: name) }
+        let start = Self.noon.addingTimeInterval(-45 * 60)
+        var now = start
+        let nudge = NudgeCoordinator(defaults: suite, calendar: Self.utc, isFullScreen: { false })
+        nudge.setSensitivity(.high)
+        let model = AppModel(now: { now }, calendar: Self.utc, nudge: nudge)
+        let store = FailingDeleteStore(try await driftingStore(at: start))
+        model.store = store
+        model.driftDetector = DriftDetector(store: store, sensitivity: .high, calendar: Self.utc)
+        let count = Count()
+        model.onNudgeNotice = { count.notices += 1; return true }
+
+        // Drifting starts 45 minutes before noon, outside the 30-minute warm-up of a fresh detector.
+        await model.refreshCompanionState()
+        #expect(model.companionState == .drifting)
+        #expect(count.notices == 1)
+        #expect(!nudge.canPlayNotice(now: Self.noon))
+
+        now = Self.noon
+        nudge.setQuietHours(QuietHours.suggested)
+        await #expect(throws: Failure.self) {
+            try await model.deleteAllData(defaults: suite)
+        }
+
+        #expect(model.nudge.settings == NudgeSettings())
+        for key in NudgeSettings.Key.all { #expect(suite.object(forKey: key) == nil, "\(key)") }
+        #expect(model.nudge.periods(today: model.today).isEmpty)
+        #expect(model.nudge.canPlayNotice(now: Self.noon))
+        #expect(model.companionState == .normal)
+    }
 }

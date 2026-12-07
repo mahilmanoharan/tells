@@ -68,7 +68,16 @@ final class AppModel {
     /// The app sets this to move the companion to a new state.
     @ObservationIgnored var onCompanionStateChange: ((CompanionState) -> Void)?
 
-    @ObservationIgnored private var driftDetector: DriftDetector?
+    @ObservationIgnored var driftDetector: DriftDetector?
+    @ObservationIgnored private var refreshGeneration = 0
+    @ObservationIgnored private var latestRefresh: Task<Void, Never>?
+
+    /// The nudge settings, today's drift periods and the notice limit (design/experiences.md Section 9).
+    @ObservationIgnored let nudge: NudgeCoordinator
+
+    /// The app sets this to play the notice motion of the companion. The model calls it for a drift start only.
+    /// It returns true if the companion played it. Only then the 60 minute wait starts (D-105).
+    @ObservationIgnored var onNudgeNotice: (() -> Bool)?
     @ObservationIgnored private var systemStops: Set<SystemStop> = []
     @ObservationIgnored private let windowCloses: AsyncStream<Date>?
     @ObservationIgnored private var companionObservers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
@@ -93,8 +102,10 @@ final class AppModel {
         dayCloser: DayCloser? = nil,
         windowCloses: AsyncStream<Date>? = nil,
         pauseSleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
-        permissionPollInterval: Duration = .seconds(30)   // DEFAULT: D-088
+        permissionPollInterval: Duration = .seconds(30),   // DEFAULT: D-088
+        nudge: NudgeCoordinator? = nil
     ) {
+        self.nudge = nudge ?? NudgeCoordinator()
         self.permissionPollInterval = permissionPollInterval
         self.pauseSleep = pauseSleep
         self.hub = hub
@@ -106,6 +117,16 @@ final class AppModel {
         self.firstStartStore = firstStartStore
         self.registeredPermissions = registeredPermissions
         refreshPermissions()
+        self.nudge.onSettingsChange = { [weak self] in self?.nudgeSettingsChanged() }
+    }
+
+    /// A settings change applies at once: the detector gets the sensitivity, and the companion look follows the switch.
+    private func nudgeSettingsChanged() {
+        Task { [weak self] in
+            guard let self else { return }
+            await driftDetector?.setSensitivity(nudge.settings.sensitivity)
+            await refreshCompanionState()
+        }
     }
 
     /// The one set of Phase 2 collection objects: one store, one buffer, one clock, one hub, one day closer.
@@ -129,7 +150,7 @@ final class AppModel {
             let model = AppModel(hub: hub, dayCloser: DayCloser(extractors: extractors, store: store),
                                 windowCloses: closes)
             model.store = store
-            model.driftDetector = DriftDetector(store: store)
+            model.driftDetector = DriftDetector(store: store, sensitivity: model.nudge.settings.sensitivity)
             return model
         } catch {
             let model = AppModel()
@@ -196,18 +217,52 @@ final class AppModel {
     /// after each window closes, and on pause, resume, sleep and wake. It reads no check-in (SPEC.md 2.6).
     // DEFAULT: D-092
     func refreshCompanionState() async {
+        refreshGeneration += 1
+        let mine = refreshGeneration
+        let task = Task { await performRefresh(generation: mine) }
+        latestRefresh = task
+        await task.value
+        // An older call returns only after the newer ones end, so its caller sees the final state.
+        var seen = task
+        while let newest = latestRefresh, newest != seen {
+            await newest.value
+            seen = newest
+        }
+    }
+
+    private func performRefresh(generation mine: Int) async {
         let time = now()
         var signals = CompanionSignals(asleep: isPaused || !systemStops.isEmpty)
+        var detectorDrifting: Bool?
         if !signals.asleep, let store {
-            if let driftDetector { signals.drifting = await driftDetector.update(now: time) == .drifting }
+            if let driftDetector {
+                let drifting = await driftDetector.update(now: time) == .drifting
+                detectorDrifting = drifting
+                // The switch off hides the Drifting look (design/experiences.md Section 9). DEFAULT: D-103
+                signals.drifting = drifting && nudge.settings.isEnabled
+            }
             // DEFAULT: D-091
             let from = time.addingTimeInterval(-Double(ScatteredTrigger.historyDays + 1) * 86_400)
             let rows = (try? await store.featureRows(.appswitch, in: DateInterval(start: from, end: time))) ?? []
             signals.scattered = ScatteredTrigger.isScattered(rows: rows, now: time, today: today)
         }
+        // A newer refresh has started while the reads waited. Only the newest result is applied.
+        guard mine == refreshGeneration else { return }
         // A pause or stop may have come while the reads waited. Asleep must win.
-        if isPaused || !systemStops.isEmpty { signals = CompanionSignals(asleep: true) }
+        if isPaused || !systemStops.isEmpty {
+            signals = CompanionSignals(asleep: true)
+            detectorDrifting = nil
+        }
         setCompanionState(CompanionStateRule.state(for: signals))
+        if let detectorDrifting { noteDrift(detectorDrifting, at: time) }
+    }
+
+    /// Records the drift period. At a drift start the notice motion plays, if the companion shows Drifting
+    /// and the nudge rules allow it (design/experiences.md Section 9).
+    private func noteDrift(_ drifting: Bool, at time: Date) {
+        let started = nudge.recordDrift(isDrifting: drifting, now: time, today: today)
+        guard started, companionState == .drifting, nudge.canPlayNotice(now: time) else { return }
+        if onNudgeNotice?() == true { nudge.markNoticePlayed(at: time) }
     }
 
     private func setCompanionState(_ state: CompanionState) {
@@ -429,7 +484,17 @@ final class AppModel {
         // The experience state goes too: the experiment record, the forecast and the scores.
         ExperimentExperience.clearStoredState(defaults: defaults)
         YouVsMacExperience.clearStoredState(defaults: defaults)
-        try await store?.deleteAll()
+        // The nudge state and the detector go before the store delete, so a failed delete keeps no old drift.
+        // The detector keeps its state, streaks and cursor from the rows, so a new one starts clean.
+        nudge.resetAll(defaults: defaults)
+        if let store, driftDetector != nil { driftDetector = DriftDetector(store: store, calendar: calendar) }
+        do {
+            try await store?.deleteAll()
+        } catch {
+            await refreshCompanionState()
+            throw error
+        }
+        await refreshCompanionState()
     }
 
     func pauseUntilResumed() {

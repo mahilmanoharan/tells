@@ -32,15 +32,17 @@ final class TellsApp {
     init() {
         let model = AppModel.live()
         let panel = CompanionPanelController()
-        // P4.4.x replaces the placeholders one by one.
         let typingSound = TypingSoundExperience(
             keyboardAvailability: { [weak model] in model?.keyboardAvailability ?? .available },
             openPermissions: { [weak model] in model?.showOnboarding() })
         let whatIf = WhatIfExperience()
         let experiment = ExperimentExperience()
+        let nudge = NudgeExperience(
+            coordinator: model.nudge,
+            keyboardAvailability: { [weak model] in model?.keyboardAvailability ?? .available },
+            openPermissions: { [weak model] in model?.showOnboarding() })
         let experiences: [any InsightExperience] = [YouVsMacExperience(), typingSound, GhostRacerExperience(), whatIf,
-                                                    HapticWeekExperience(), experiment]
-            + PlaceholderExperience.all().filter { $0.menuOrder > 6 }
+                                                    HapticWeekExperience(), experiment, nudge]
         let insights = InsightsWindowController(
             experiences: experiences, contextProvider: { [weak model] in model?.makeInsightContext() },
             onKeyChange: { [weak model] isKey in model?.setInsightsWindowIsKey(isKey) })
@@ -65,6 +67,7 @@ final class TellsApp {
             panel?.setVisible(isVisible)
         }
         model.onCompanionStateChange = { [weak panel] state in panel?.setState(state) }
+        model.onNudgeNotice = { [weak panel] in panel?.playNotice() ?? false }
         panel.setVisible(model.isCompanionVisible)
         let onboarding = OnboardingWindowController(model: model)
         model.onShowOnboarding = { [weak onboarding] in onboarding?.show() }

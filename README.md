@@ -12,11 +12,11 @@ Everything stays on your Mac. No keys, no text, no URLs, no window titles, no ne
 | 1. Skeleton | App, packages, tests, menu bar | done |
 | 2. Sensors | Typing timing, activity, app switches → 5‑min feature rows, daily check-in, export | done |
 | 3. Model | Train the personal model (needs ~14 days of your data) | waiting on data |
-| 4. Companion | Sprout's moods, radial menu, insight screens | Sprout, moods, click menu and 6 of 7 insight screens done |
+| 4. Companion | Sprout's moods, radial menu, insight screens | Sprout, moods, click menu and all 7 insight screens done |
 | 5. More sensors | Extra Mac hardware signals | later |
 | 6. iPhone-ready | Make the core run on iOS | later |
 
-**Latest:** new screen: "Experiment". Pick one change to Mac use for a week, like stopping by 23:00, and Tells compares your check-ins with the week before. It says plainly that one week is a small test. The "Test it" button on the what-if screen opens it with the matching change. One screen to go.
+**Latest:** last screen done: "In-the-moment nudge". When your typing rhythm drifts from your usual, Sprout changes its look and does a short wiggle, at most once an hour. The screen has an on/off switch, a sensitivity setting, quiet hours and a timeline of today's drift. That is all 7 screens.
 
 **Your to-dos:** grant Input Monitoring, let it run for 72 hours, check in daily for 14 days.
 
