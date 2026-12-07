@@ -33,7 +33,7 @@ struct SproutPose {
     var leafColor: RGB
     var potColor: RGB
     var flowerScale: CGFloat
-    /// Alpha of the marks: tilde, scattered ticks and arcs, sparkles, "z z".
+    /// Alpha of the marks: tilde, sparkles, "z z". Scattered has no mark, only its leaf pose and fast sway.
     var markAlpha: [CGFloat]
 
     static func target(for state: CompanionState) -> SproutPose {
@@ -152,6 +152,28 @@ final class SproutScene: SKScene {
     }
 
     private static let clickKey = "click"
+    private static let noticeKey = "notice"
+
+    /// The nudge notice motion (design/experiences.md Section 9): a side-to-side wobble that takes 1.5 s.
+    /// It plays only in the Drifting state. A new state ends it.
+    // DEFAULT: D-108
+    static let noticeSeconds: TimeInterval = 1.5
+
+    var isPlayingNotice: Bool { root.action(forKey: Self.noticeKey) != nil }
+    var noticeDuration: TimeInterval? { root.action(forKey: Self.noticeKey)?.duration }
+
+    func playNotice() {
+        guard state == .drifting else { return }
+        let wobble = SKAction.sequence([
+            .moveTo(x: 5, duration: 0.15),
+            .moveTo(x: -5, duration: 0.3),
+            .moveTo(x: 4, duration: 0.3),
+            .moveTo(x: -4, duration: 0.3),
+            .moveTo(x: 0, duration: 0.45),
+        ])
+        root.removeAction(forKey: Self.noticeKey)
+        root.run(wobble, withKey: Self.noticeKey)
+    }
 
     /// The transition runs in `update`, so it needs no closure and stops when the scene pauses.
     override func update(_ currentTime: TimeInterval) {
@@ -295,12 +317,6 @@ final class SproutScene: SKScene {
         tilde.addQuadCurve(to: CGPoint(x: 26, y: 30), control: CGPoint(x: 23, y: 27))
         tilde.addQuadCurve(to: CGPoint(x: 32, y: 30), control: CGPoint(x: 29, y: 33))
 
-        let ticks = CGMutablePath()
-        // Two arcs on each side of the pot (design/mockups/sprout-scattered.svg).
-        for (x, bulge) in [(CGFloat(10), CGFloat(-4)), (5, -5), (86, 4), (91, 5)] {
-            ticks.move(to: CGPoint(x: x, y: x < 48 && x > 8 ? 50 : 46))
-            ticks.addQuadCurve(to: CGPoint(x: x, y: x < 48 && x > 8 ? 66 : 70), control: CGPoint(x: x + bulge, y: 58))
-        }
         let sparks = CGMutablePath()
         for (cx, cy, r) in [(CGFloat(18), CGFloat(22), CGFloat(4)), (80, 22, 5), (84, 62, 3)] {
             Self.addStar(to: sparks, cx: cx, cy: cy, r: r)

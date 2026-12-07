@@ -43,8 +43,8 @@ struct SproutSceneTests {
 
     @Test func eachStateShowsItsLook() {
         let scene = makeScene()
-        // Order of marks: tilde, scattered ticks, sparkles, "z z".
-        let expectedMark: [CompanionState: Int?] = [.normal: nil, .drifting: 0, .scattered: 1, .social: 2, .asleep: 3]
+        // Order of marks: tilde, sparkles, "z z". Scattered shows no mark.
+        let expectedMark: [CompanionState: Int?] = [.normal: nil, .drifting: 0, .scattered: nil, .social: 1, .asleep: 2]
         for state in CompanionState.allCases {
             scene.setState(state, animated: false)
             #expect(scene.state == state)

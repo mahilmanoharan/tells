@@ -74,7 +74,7 @@ The flame has no face. The flame size, color and glow show the state. The lanter
 | --- | --- | --- |
 | Normal | `mockups/sprout-normal.svg` | The 2 leaves are open and up. They sway 3 degrees in a 4 s cycle. |
 | Drifting | `mockups/sprout-drifting.svg` | The stem bends to one side. The leaves droop down. The leaf color becomes less bright. A slow tilde mark floats up. |
-| Scattered | `mockups/sprout-scattered.svg` | The leaves point in different directions. They turn quickly. Small tick marks and motion arcs show around the pot. |
+| Scattered | `mockups/sprout-scattered.svg` | The leaves point in different directions. They turn quickly. No motion mark shows around the pot (DEC-17). |
 | Social | `mockups/sprout-social.svg` | The leaves open wide. A pink 5-petal flower opens at the top of the stem. Small sparkles show. |
 | Asleep | `mockups/sprout-asleep.svg` | The 2 leaves fold up together around the stem. The pot becomes darker. A "z z" mark shows. |
 

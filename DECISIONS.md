@@ -107,3 +107,9 @@ Date: 2026-11-21
 Options: (a) `InsightContext` has `store: any FeatureStore`; `InsightContext` has `store: any FeatureReader` and one `saveCheckIn` closure. (b) `predict` reads a `FeatureVector` with a reserved window count feature; `TodayFeatures.build` makes today's vector and `predict` gets `windowCount` as a separate parameter.
 Decision: (a) `FeatureStore` now inherits the read-only `FeatureReader`. `InsightContext` has `store: any FeatureReader` and `saveCheckIn: @Sendable (CheckIn) async throws -> Void`. (b) `TodayFeatures.build(day:rows:extractors:)` is a pure function in `TellsCore`. It runs the `extractDay` of each extractor on today's rows so far. `predict(_:day:windowCount:)` gets the window count as a parameter (SPEC.md Sections 2.4, 2.5, 2.7).
 Reason: (a) "You vs. your Mac" and "What-if sliders" must save today's check-in, but no experience can save rows or delete data. (b) A `DailyRow` exists only after 04:00 on day+1. A reserved feature would put a value that is not a feature into the model input.
+
+## DEC-17: Sprout scattered state without side arcs
+Date: 2026-12-05
+Options: keep the 4 side arcs around the pot in `Scattered`; remove the side arcs and show only the leaf pose and fast sway
+Decision: Remove the 4 side arcs around the pot in `SproutScene` (`design/companion-concepts.md`, `design/mockups/sprout-scattered.svg`).
+Reason: The leaf angles and fast 0.6 s sway show the scattered state cleanly without extra marks next to the pot.
