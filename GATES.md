@@ -20,6 +20,7 @@ Status: auto (`AUTO_APPROVE_DESIGN=true`). Reviewer: P0.5. Full report: `design/
 - One-way decisions DEC-1 to DEC-13 pass under auto-approval. The operator can read them in `DECISIONS.md`.
 
 Operator answer (2026-11-21): keep all Phase 0 defaults (D-020 to D-047). Accept C-1 and C-2 as SPEC.md states them. Risk of C-2: close G1 to G3 within approx. 16 days after the 14 data days, or old rows are deleted.
+Operator confirmation (2026-12-14): The operator confirmed 30-day retention (C-2 / DEC-13).
 
 ## G1 Model design
 No report yet.
@@ -34,7 +35,7 @@ No report yet.
 
 | Gate | Status | Opens |
 | --- | --- | --- |
-| GD-1 App Sandbox for private sensors | not open | Before P5.2 starts |
+| GD-1 App Sandbox for private sensors | closed (2026-12-14) | Before P5.2 starts |
 
 ### GD-1 App Sandbox for private sensors
 Opened by: P0.4 (Architect). Not open yet. It does not block Phases 1 to 4.
@@ -43,4 +44,4 @@ Facts: design/hardware.md says the trackpad wrapper needs App Sandbox off, and t
 Why one-way: Sandbox off moves the store out of the app container, and the system no longer blocks network calls (hard rule 4).
 Options: (a) keep App Sandbox on and drop sensors that need it off; (b) a separate helper without sandbox for the private sensors only; (c) App Sandbox off for the app.
 Recommendation: (a) first. Test each private sensor in the sandbox. Use (b) only if the operator wants that sensor.
-Decision: none yet.
+Decision: Option (a): keep App Sandbox on and drop any private sensor that fails inside it (2026-12-14).
