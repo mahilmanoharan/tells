@@ -34,6 +34,7 @@ if [ "$tsan" = 1 ]; then
   xcode_flags=(-enableThreadSanitizer YES)
 fi
 
+run_step "lint" bash scripts/lint.sh
 run_step "xcodegen" xcodegen generate
 run_step "TellsCore tests" swift test --package-path TellsCore ${swift_flags[@]+"${swift_flags[@]}"}
 run_step "TellsMac tests" swift test --package-path TellsMac ${swift_flags[@]+"${swift_flags[@]}"}
