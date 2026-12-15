@@ -227,8 +227,7 @@ struct NudgeTests {
         #expect(QuietHours(startMinute: 0, endMinute: 1_440) == nil)
     }
 
-    @Test func quietHoursUseTheLocalClockNotTheTellsDay() throws {
-        // 02:00 is in the Tells day of the day before (04:00 boundary), but the local clock says 02:00.
+    @Test func quietHoursUseTheLocalClockAcrossMidnight() throws {
         let night = try #require(QuietHours(startMinute: 22 * 60, endMinute: 3 * 60))
         #expect(night.contains(date(2, 0), calendar: Self.utc))
         #expect(!night.contains(date(3, 30), calendar: Self.utc))
@@ -300,12 +299,12 @@ struct NudgeTests {
         defer { clean() }
         let nudge = coordinator(suite)
         nudge.recordDrift(isDrifting: true, now: date(23), today: today)
-        nudge.recordDrift(isDrifting: false, now: date(23, 30), today: today)
+        nudge.recordDrift(isDrifting: false, now: date(23, 59), today: today)
         let tomorrow = today.adding(days: 1)
         #expect(nudge.periods(today: tomorrow).isEmpty)
-        // 00:30 is still the Tells day of the day before (DEC-3), so the periods stay until 04:00.
+        // At 23:59 it is still today (00:00 midnight boundary, DEC-19), so the period stays.
         #expect(nudge.periods(today: today).count == 1)
-        nudge.recordDrift(isDrifting: false, now: date(4, 5, day: 22), today: tomorrow)
+        nudge.recordDrift(isDrifting: false, now: date(0, 0, day: 22), today: tomorrow)
         #expect(nudge.periods(today: tomorrow).isEmpty)
         #expect(nudge.periods(today: today).isEmpty)
     }
@@ -314,16 +313,16 @@ struct NudgeTests {
         let (suite, clean) = defaults()
         defer { clean() }
         let nudge = coordinator(suite)
-        nudge.recordDrift(isDrifting: true, now: date(3, 50, day: 22), today: today)
+        nudge.recordDrift(isDrifting: true, now: date(23, 50, day: 21), today: today)
         let tomorrow = today.adding(days: 1)
-        #expect(nudge.recordDrift(isDrifting: true, now: date(4, 5, day: 22), today: tomorrow) == false)
-        #expect(nudge.periods(today: tomorrow) == [DriftPeriod(start: date(4, 5, day: 22), end: nil)])
+        #expect(nudge.recordDrift(isDrifting: true, now: date(0, 0, day: 22), today: tomorrow) == false)
+        #expect(nudge.periods(today: tomorrow) == [DriftPeriod(start: date(0, 0, day: 22), end: nil)])
     }
 
-    @Test func timelineUsesThe0400Boundary() {
-        #expect(NudgeTimeline.fraction(of: date(4), calendar: Self.utc) == 0)
-        #expect(NudgeTimeline.fraction(of: date(16), calendar: Self.utc) == 0.5)
-        #expect(NudgeTimeline.fraction(of: date(3, 59), calendar: Self.utc) > 0.99)
+    @Test func timelineUsesThe0000Boundary() {
+        #expect(NudgeTimeline.fraction(of: date(0), calendar: Self.utc) == 0)
+        #expect(NudgeTimeline.fraction(of: date(12), calendar: Self.utc) == 0.5)
+        #expect(NudgeTimeline.fraction(of: date(23, 59), calendar: Self.utc) > 0.99)
         let open = DriftPeriod(start: date(10), end: nil)
         let span = NudgeTimeline.span(open, now: date(12), calendar: Self.utc)
         #expect(span.to > span.from)

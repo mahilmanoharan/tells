@@ -1,6 +1,6 @@
 import Foundation
 
-/// Closes a day at 04:00 local on the next day (DEC-3). It runs each extractor on the rows of the day,
+/// Closes a day at 00:00 midnight local on the next day (DEC-19). It runs each extractor on the rows of the day,
 /// saves one `DailyRow` and one `DailySummary`, and then deletes expired data (SPEC.md 4.3).
 /// It has no timer of its own: the injected `sleepUntil` waits, as in `WindowClock`.
 public actor DayCloser {
@@ -35,7 +35,7 @@ public actor DayCloser {
         self.onFailure = onFailure
     }
 
-    /// Deletes expired data once, catches up unclosed recent days, then closes each day at its 04:00 boundary until `stop()`.
+    /// Deletes expired data once, catches up unclosed recent days, then closes each day at its 00:00 boundary until `stop()`.
     public func start() async {
         startGeneration += 1
         let mine = startGeneration
@@ -83,7 +83,7 @@ public actor DayCloser {
 
     func waitForLoop() async { await loop?.value }
 
-    /// The day that closes next: the day before the one that holds the 04:00 boundary after `time`.
+    /// The day that closes next: the day before the one that holds the 00:00 boundary after `time`.
     func nextClose(after time: Date) -> (day: TellsDay, at: Date) {
         // DEFAULT: D-072
         let boundary = TellsDay.nextBoundary(after: time, calendar: calendar)
@@ -143,7 +143,7 @@ public actor DayCloser {
         }
     }
 
-    /// DEC-3: from 18:00 on day-1 to 04:00 on day+1, local time.
+    /// DEC-19: from 18:00 on day-1 to 00:00 on day+1, local time.
     static func span(of day: TellsDay, calendar: Calendar) -> DateInterval {
         day.nightAndDaySpan(calendar: calendar)
     }

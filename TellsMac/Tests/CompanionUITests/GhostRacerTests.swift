@@ -207,7 +207,7 @@ struct GhostRacerTests {
 
     @Test func theWeekUsesTheDayLogicOfTheRowNotTheClock() async throws {
         let store = InMemoryFeatureStore()
-        // A row at 02:00 belongs to the row's own `day` (the window clock sets it with the 04:00 boundary, DEC-3).
+        // A row belongs to the row's own `day` (DEC-19).
         let day = today.adding(days: -2)
         try await store.save(row(day: day, at: 26 * 3600, median: 180))
         let rows = try await store.featureRows(.keyboard, in: DateInterval(start: .distantPast, end: .distantFuture))

@@ -225,22 +225,24 @@ struct TypingSoundTests {
         #expect(content.reference?.day.day == edge)
     }
 
-    @Test func aWindowCountsForTheDayOfItsRowAndTheTimelineStartsAt0400() {
-        // 02:00 local time still belongs to the day before (DEC-3). The row carries that day.
+    @Test func aWindowCountsForTheDayOfItsRowAndTheTimelineStartsAt0000() {
+        // Day rolls over at 00:00 midnight (DEC-19): 23:55 belongs to yesterday, 00:00 belongs to today.
         let yesterday = today.adding(days: -1)
-        let late = keyboardRow(day: yesterday, at: 26 * 3600)      // 02:00 on today's date
-        let morning = keyboardRow(day: today, at: 4 * 3600)       // 04:00
-        let days = TypingDay.group([late, morning])
+        let late = keyboardRow(day: yesterday, at: 23 * 3600 + 55 * 60)   // 23:55 on yesterday
+        let midnightRow = keyboardRow(day: today, at: 0)                  // 00:00 on today
+        let noonRow = keyboardRow(day: today, at: 12 * 3600)              // 12:00 on today
+        let days = TypingDay.group([late, midnightRow, noonRow])
         #expect(days[yesterday]?.bars.count == 1)
-        #expect(days[today]?.bars.count == 1)
-        #expect(days[yesterday]?.bars.first?.dayFraction == 22.0 / 24)
+        #expect(days[today]?.bars.count == 2)
+        #expect(abs((days[yesterday]?.bars.first?.dayFraction ?? -1) - (23.0 * 60 + 55) / 1440) < 1e-9)
         #expect(days[today]?.bars.first?.dayFraction == 0)
+        #expect(days[today]?.bars.last?.dayFraction == 0.5)
     }
 
     @Test func theTimelineUsesTheRowOffset() {
-        var row = keyboardRow(day: today, at: 2 * 3600)             // 02:00 UTC
+        var row = keyboardRow(day: today.adding(days: -1), at: 22 * 3600)   // 22:00 UTC
         row = FeatureRow(sensor: row.sensor, schemaVersion: 1, windowStart: row.windowStart, utcOffsetMinutes: 120,
-                         day: today, coverageSeconds: 300, values: row.values)       // 04:00 local
+                         day: today, coverageSeconds: 300, values: row.values) // 00:00 local on today
         #expect(TypingDay.group([row])[today]?.bars.first?.dayFraction == 0)
     }
 

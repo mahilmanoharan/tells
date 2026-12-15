@@ -76,7 +76,7 @@ struct HapticWeekContent: Equatable, Sendable {
     let status: HapticWeekStatus
 }
 
-/// The rules of the strip. All day logic uses `TellsDay` values from the app (04:00 boundary, DEC-3).
+/// The rules of the strip. All day logic uses `TellsDay` values from the app (00:00 midnight boundary, DEC-19).
 // DEFAULT: D-099
 enum HapticWeekRules {
     static let weekDays = 7

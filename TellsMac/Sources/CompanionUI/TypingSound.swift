@@ -50,7 +50,7 @@ public enum TypingSoundText {
 
 /// One feature row of the keyboard sensor, as one bar of the beat.
 struct TypingBar: Equatable, Sendable {
-    let dayFraction: Double      // 0 at 04:00 local time (DEC-3), up to 1 at 04:00 the next day
+    let dayFraction: Double      // 0 at 00:00 local time (DEC-19), up to 1 at 00:00 the next day
     let keyCount: Double?
     let ikiMean: Double?
     let ikiSD: Double?
@@ -64,8 +64,8 @@ struct TypingDay: Equatable, Sendable {
     // DEFAULT: D-027
     static let typingWindowKeys = 20.0
     static let usableTypingWindows = 12
-    /// The Tells day starts at 04:00 (DEC-3).
-    static let dayStartMinutes = 240
+    /// The Tells day starts at 00:00 midnight (DEC-19).
+    static let dayStartMinutes = 0
 
     let day: TellsDay
     let bars: [TypingBar]
@@ -77,7 +77,7 @@ struct TypingDay: Equatable, Sendable {
     private static let meanName = FeatureName("keyboard.iki_mean_ms")
     private static let sdName = FeatureName("keyboard.iki_sd_ms")
 
-    /// Groups keyboard rows by their `day` (set by the window clock with the 04:00 boundary).
+    /// Groups keyboard rows by their `day` (set by the window clock with the 00:00 midnight boundary).
     static func group(_ rows: [FeatureRow]) -> [TellsDay: TypingDay] {
         let byDay = Dictionary(grouping: rows.filter { $0.sensor == .keyboard }, by: \.day)
         return Dictionary(uniqueKeysWithValues: byDay.map { day, dayRows in
@@ -407,9 +407,9 @@ struct TypingSoundView: View {
                 }
             }
             .frame(height: 24)
-            .accessibilityLabel("\(title) timeline, 4 in the morning to 4 in the morning")
+            .accessibilityLabel("\(title) timeline, midnight to midnight")
             HStack {
-                Text("04:00"); Spacer(); Text("16:00"); Spacer(); Text("04:00")
+                Text("00:00"); Spacer(); Text("12:00"); Spacer(); Text("00:00")
             }
             .font(.caption2)
             .foregroundStyle(.secondary)

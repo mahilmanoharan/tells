@@ -26,8 +26,8 @@ struct CorePropertyFuzzTests {
         return calendar
     }()
 
-    @Test func fuzzTellsDay0400BoundaryAndSpanInvariants() {
-        var rng = SeededRNG(seed: 0x5EED_0400)
+    @Test func fuzzTellsDayMidnightBoundaryAndSpanInvariants() {
+        var rng = SeededRNG(seed: 0x5EED_0000)
         for _ in 0..<300 {
             let dayOffset = rng.int(in: 1...28)
             let hour = rng.int(in: 0...23)
@@ -35,17 +35,21 @@ struct CorePropertyFuzzTests {
             let date = Self.utc.date(from: DateComponents(year: 2026, month: 11, day: dayOffset, hour: hour, minute: minute))!
             let active = TellsDay.activeDay(at: date, calendar: Self.utc)
             let calendarDay = TellsDay(date, calendar: Self.utc)
-            if hour < 4 {
-                #expect(active == calendarDay.adding(days: -1))
-            } else {
-                #expect(active == calendarDay)
-            }
+            #expect(active == calendarDay)
             let span = active.nightAndDaySpan(calendar: Self.utc)
             let boundary = TellsDay.nextBoundary(after: date, calendar: Self.utc)
             #expect(span.end == boundary)
             #expect(date < span.end)
             #expect(date >= span.start)
         }
+        // Explicit 23:59 vs 00:00 rollover check.
+        let beforeMidnight = Self.utc.date(from: DateComponents(year: 2026, month: 11, day: 18, hour: 23, minute: 59))!
+        let atMidnight = Self.utc.date(from: DateComponents(year: 2026, month: 11, day: 19, hour: 0, minute: 0))!
+        #expect(TellsDay.activeDay(at: beforeMidnight, calendar: Self.utc) == TellsDay(yyyymmdd: 20261118))
+        #expect(TellsDay.activeDay(at: atMidnight, calendar: Self.utc) == TellsDay(yyyymmdd: 20261119))
+        #expect(TellsDay.nextBoundary(after: beforeMidnight, calendar: Self.utc) == atMidnight)
+        let nextDayMidnight = Self.utc.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 0, minute: 0))!
+        #expect(TellsDay.nextBoundary(after: atMidnight, calendar: Self.utc) == nextDayMidnight)
     }
 
     @Test func fuzzRawEventBufferAndWindowClockInvariants() async throws {

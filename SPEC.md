@@ -28,7 +28,7 @@ The package map in `CLAUDE.md` gives the targets. These rules apply:
 4. For each sensor, `WindowClock` takes the samples of the closed window from `RawEventBuffer`. It sends them to the `FeatureExtractor` of that sensor.
 5. The extractor returns a `FeatureVector`. `FeatureStore` saves it as one `FeatureRow`.
 6. `RawEventBuffer` deletes the samples of the closed window.
-7. At day close (04:00 local time, DEC-3), `DailyFeatureExtractor` values make one `DailyRow` and one `DailySummary` for the closed day.
+7. At day close (00:00 midnight local time, DEC-19), `DailyFeatureExtractor` values make one `DailyRow` and one `DailySummary` for the closed day.
 8. `DriftDetector` reads each new keyboard `FeatureRow`. It gives the drift state to `AppModel`.
 9. `ModelProvider` gives predictions to the insight experiences. For a closed day, the input is its `DailyRow`. For today, the input is `TodayFeatures` (Section 2.5, DEC-16).
 
@@ -144,7 +144,7 @@ public protocol FeatureExtractor: Sendable {
     var dayFeatures: [FeatureName] { get }
     /// Pure function. Samples are in time order and inside `window`.
     func extractWindow(_ samples: [SensorSample], window: DateInterval) -> FeatureVector
-    /// Pure function. Rows of this sensor from 18:00 on day-1 to 04:00 on day+1 (DEC-3).
+    /// Pure function. Rows of this sensor from 18:00 on day-1 to 00:00 on day+1 (DEC-19).
     func extractDay(_ rows: [FeatureRow], day: TellsDay) -> FeatureVector
 }
 ```
@@ -340,7 +340,7 @@ Definitions: an IKI (inter-key interval) is the time between two key downs in th
 - A "typing window" has `keyboard.key_count` of 20 or more (D-027).
 
 ### 3.3 Phase 2 day features
-Day features use the windows of the Tells day and the night before (DEC-3). Times are minutes after 00:00 of day D. A negative value is a time on day D-1.
+Day features use the windows of the Tells day and the night before (DEC-3, DEC-19). Times are minutes after 00:00 of day D. A negative value is a time on day D-1.
 
 | Feature | Unit | Definition |
 | --- | --- | --- |
@@ -349,8 +349,8 @@ Day features use the windows of the Tells day and the night before (DEC-3). Time
 | `keyboard.day_iki_median_ms` | ms | Median of `keyboard.iki_median_ms` over typing windows. Absent if fewer than 12 typing windows. |
 | `keyboard.day_iki_sd_ms` | ms | Median of `keyboard.iki_sd_ms` over typing windows. Same rule. |
 | `keyboard.day_hold_median_ms` | ms | Median of `keyboard.hold_median_ms` over typing windows. Same rule. |
-| `activity.first_input_min` | min | First input on day D after 04:00. |
-| `activity.last_input_min` | min | Last input before 04:00 on day D+1 (up to 1680). |
+| `activity.first_input_min` | min | First input on day D after 00:00. |
+| `activity.last_input_min` | min | Last input before 00:00 on day D+1 (up to 1440). |
 | `activity.input_min` | min | Sum of `activity.input_s` on day D, divided by 60. |
 | `activity.low_activity` | 0 or 1 | 1 if `activity.input_min` is less than 60 (PLAN.md Section 6, rule 6). |
 | `activity.break_count` | count | Idle gaps of 5 to 60 minutes between first and last input. |

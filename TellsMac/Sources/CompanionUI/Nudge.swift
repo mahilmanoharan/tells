@@ -80,7 +80,7 @@ public struct QuietHours: Equatable, Sendable {
         startMinute < endMinute ? (startMinute <= minute && minute < endMinute) : (minute >= startMinute || minute < endMinute)
     }
 
-    /// Quiet hours use the local clock time, not the 04:00 day boundary.
+    /// Quiet hours use the local clock time (DEC-19).
     public func contains(_ date: Date, calendar: Calendar) -> Bool {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         return contains(minuteOfDay: (parts.hour ?? 0) * 60 + (parts.minute ?? 0))
@@ -214,7 +214,7 @@ public final class NudgeCoordinator {
 
     // MARK: Drift periods and notice
 
-    /// Today's periods. A period of an earlier Tells day (04:00, DEC-3) is not there.
+    /// Today's periods. A period of an earlier Tells day (00:00 midnight, DEC-19) is not there.
     public func periods(today: TellsDay) -> [DriftPeriod] {
         periodsDay == today ? periods : []
     }
@@ -262,14 +262,14 @@ public final class NudgeCoordinator {
 // MARK: Timeline
 
 enum NudgeTimeline {
-    /// 0 at 04:00 local time (DEC-3), up to 1 at 04:00 the next day.
+    /// 0 at 00:00 local time (DEC-19), up to 1 at 00:00 the next day.
     static func fraction(of date: Date, calendar: Calendar) -> Double {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         let minutes = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
         return Double(((minutes - TypingDay.dayStartMinutes) % 1_440 + 1_440) % 1_440) / 1_440
     }
 
-    /// The span of a period on the timeline. An open period ends at `now`. A span that passes 04:00 ends at 1.
+    /// The span of a period on the timeline. An open period ends at `now`. A span that passes 00:00 ends at 1.
     static func span(_ period: DriftPeriod, now: Date, calendar: Calendar) -> (from: Double, to: Double) {
         let from = fraction(of: period.start, calendar: calendar)
         let to = fraction(of: period.end ?? now, calendar: calendar)
@@ -481,7 +481,7 @@ struct NudgeView: View {
             .frame(height: 24)
             .accessibilityLabel(NudgeText.timelineLabel)
             HStack {
-                Text("04:00"); Spacer(); Text("16:00"); Spacer(); Text("04:00")
+                Text("00:00"); Spacer(); Text("12:00"); Spacer(); Text("00:00")
             }
             .font(.caption2)
             .foregroundStyle(.secondary)

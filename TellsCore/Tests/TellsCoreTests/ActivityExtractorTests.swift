@@ -249,10 +249,20 @@ struct ActivityExtractorTests {
         #expect(try value(extractor.extractDay(longFirst, day: dayD), "activity.sleep_gap_min") == 245)
     }
 
-    @Test func lastInputAfterMidnightBefore04Counts() throws {
-        let rows = [activityRow(600, first: 0, last: 300), activityRow(1500, first: 0, last: 300)]   // 01:00 on D+1
+    @Test func firstAndLastInputUseMidnightToMidnightBoundary() throws {
+        // 23:55 on D-1 (-5) is outside day D. 00:00 on D (0) and 23:55 on D (1435) are inside.
+        // 00:00 on D+1 (1440) and 01:00 on D+1 (1500) are outside.
+        let rows = [
+            activityRow(-5, first: 0, last: 300),
+            activityRow(0, first: 60, last: 300),
+            activityRow(600, first: 0, last: 300),
+            activityRow(1435, first: 0, last: 240),
+            activityRow(1440, first: 0, last: 300),
+            activityRow(1500, first: 0, last: 300),
+        ]
         let result = extractor.extractDay(rows, day: dayD)
-        #expect(try value(result, "activity.last_input_min") == 1505)
+        #expect(try value(result, "activity.first_input_min") == 1)
+        #expect(try value(result, "activity.last_input_min") == 1439)
     }
 
     @Test func inputMinuteSumsOnlyRowsOfDayD() throws {

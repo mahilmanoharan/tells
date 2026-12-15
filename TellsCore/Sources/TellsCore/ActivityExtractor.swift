@@ -11,13 +11,14 @@ public struct ActivityExtractor: FeatureExtractor {
     static let breakMaxSeconds = 3600.0
     static let sleepMinSeconds = 180.0 * 60
     static let lowActivityMinutes = 60.0
-    // Minutes after 00:00 of day D (DEC-3).
-    static let dayStartMin = 240.0
-    static let dayEndMin = 1680.0
+    // Minutes after 00:00 of day D (DEC-19).
+    static let dayStartMin = 0.0               // 00:00 on D
+    static let dayEndMin = 1440.0              // 00:00 on D+1
     static let sleepStartFromMin = -360.0      // 18:00 on D-1
     static let sleepStartToMin = 360.0         // 06:00 on D
     static let sleepEndToMin = 840.0           // 14:00 on D
     static let lateFromMin = -120.0            // 22:00 on D-1
+    static let lateToMin = 240.0               // 04:00 on D (SPEC.md 3.3, DEC-19)
 
     static let inputS = Self.feature("input_s")
     static let leadingIdle = Self.feature("leading_idle_s")
@@ -80,7 +81,7 @@ public struct ActivityExtractor: FeatureExtractor {
             Self.inputMin: inputMin,
             Self.lowActivity: inputMin < Self.lowActivityMinutes ? 1 : 0,
             Self.coverageMin: dayRows.map(\.coverageSeconds).reduce(0, +) / 60,
-            Self.lateInputMin: windows.filter { $0.startMin >= Self.lateFromMin && $0.startMin < Self.dayStartMin }
+            Self.lateInputMin: windows.filter { $0.startMin >= Self.lateFromMin && $0.startMin < Self.lateToMin }
                 .compactMap(\.inputSeconds).reduce(0, +) / 60,
         ]
 

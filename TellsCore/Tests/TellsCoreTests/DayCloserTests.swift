@@ -38,7 +38,7 @@ struct DayCloserTests {
     @Test func closesTheDayWithOneDailyRowAndOneSummary() async throws {
         let store = InMemoryFeatureStore()
         try await fill(store)
-        await closer(store, now: date(19, 4)).close(day: day)
+        await closer(store, now: date(19, 0)).close(day: day)
 
         let dailyRows = try await store.dailyRows(day...day)
         let summaries = try await store.dailySummaries(day...day)
@@ -54,7 +54,7 @@ struct DayCloserTests {
     @Test func summaryHasOnlyTheSixNamesAndAbsentNamesStayAbsent() async throws {
         let store = InMemoryFeatureStore()
         try await fill(store)
-        await closer(store, now: date(19, 4)).close(day: day)
+        await closer(store, now: date(19, 0)).close(day: day)
 
         let summary = try #require(try await store.dailySummaries(day...day).first)
         let expected: [String: Double] = ["keyboard.day_key_count": 50, "activity.input_min": 2,
@@ -71,13 +71,13 @@ struct DayCloserTests {
         let old = day.adding(days: -40)
         try await store.save(row(.keyboard, minute: 0, day: old))
         try await store.save(DailySummary(day: old, values: [:]))
-        await closer(store, now: date(19, 4)).close(day: day)
+        await closer(store, now: date(19, 0)).close(day: day)
 
         #expect(try await store.featureRows(nil, in: DateInterval(start: .distantPast, end: .distantFuture)).isEmpty)
         #expect(try await store.dailySummaries(old...old).count == 1)
     }
 
-    @Test func startDeletesExpiredDataOnceAndLoopClosesAtFourOnTheNextDay() async throws {
+    @Test func startDeletesExpiredDataOnceAndLoopClosesAtMidnightOnTheNextDay() async throws {
         let store = InMemoryFeatureStore()
         try await fill(store)
         let old = day.adding(days: -40)
@@ -92,27 +92,27 @@ struct DayCloserTests {
         #expect(try await store.dailyRows(old...old).isEmpty)          // deleted at start, before any close
         await target.waitForLoop()
 
-        #expect(waits.withLock { $0 }.first == date(19, 4))
+        #expect(waits.withLock { $0 }.first == date(19, 0))
         #expect(try await store.dailyRows(day...day).count == 1)
         #expect(try await store.dailySummaries(day...day).count == 1)
     }
 
-    @Test func spanRunsFrom1800OnTheDayBeforeTo0400OnTheDayAfter() {
+    @Test func spanRunsFrom1800OnTheDayBeforeTo0000OnTheDayAfter() {
         let span = DayCloser.span(of: day, calendar: Self.utc)
         #expect(span.start == date(17, 18))
-        #expect(span.end == date(19, 4))
+        #expect(span.end == date(19, 0))
     }
 
-    @Test func startAt0200Uses0400AlignedDayForExpireAndDoesNotCloseCurrentDayEarly() async throws {
+    @Test func startAt2359UsesMidnightAlignedDayForExpireAndDoesNotCloseCurrentDayEarly() async throws {
         let store = InMemoryFeatureStore()
-        // At 02:00 on Nov 19, current DEC-3 day is Nov 18 (day).
+        // At 23:59 on Nov 18, current DEC-19 day is still Nov 18 (day).
         // Day `day.adding(days: -30)` is NOT expired when today == Nov 18,
         // whereas it WOULD be expired if today were mistakenly Nov 19.
         let boundaryKeep = day.adding(days: -30)
         try await store.save(DailyRow(day: boundaryKeep, schemaVersions: [:], values: [:]))
         try await fill(store) // rows for Nov 18
 
-        let target = closer(store, now: date(19, 2))
+        let target = closer(store, now: date(18, 23, 59))
         await target.start()
         await target.stop()
 
@@ -120,13 +120,28 @@ struct DayCloserTests {
         #expect(try await store.dailyRows(day...day).isEmpty)
     }
 
-    @Test func closeExcludesRowAt0400OnNextDayBoundary() async throws {
+    @Test func startAt0000RollsOverToNewDayAndClosesYesterday() async throws {
+        let store = InMemoryFeatureStore()
+        // At 00:00 on Nov 19, current DEC-19 day is Nov 19, so `day.adding(days: -30)` expires and Nov 18 closes.
+        let boundaryExpire = day.adding(days: -30)
+        try await store.save(DailyRow(day: boundaryExpire, schemaVersions: [:], values: [:]))
+        try await fill(store) // rows for Nov 18
+
+        let target = closer(store, now: date(19, 0))
+        await target.start()
+        await target.stop()
+
+        #expect(try await store.dailyRows(boundaryExpire...boundaryExpire).isEmpty)
+        #expect(try await store.dailyRows(day...day).count == 1)
+    }
+
+    @Test func closeExcludesRowAt0000OnNextDayBoundary() async throws {
         let store = InMemoryFeatureStore()
         try await fill(store)
-        // Row at 04:00 on Nov 19 sits exactly on span.end and must not be folded into Nov 18.
-        try await store.save(dayRow(.keyboard, ["keyboard.key_count": 999], at: date(19, 4), day: day))
+        // Row at 00:00 on Nov 19 sits exactly on span.end and must not be folded into Nov 18.
+        try await store.save(dayRow(.keyboard, ["keyboard.key_count": 999], at: date(19, 0), day: day))
 
-        await closer(store, now: date(19, 4)).close(day: day)
+        await closer(store, now: date(19, 0)).close(day: day)
 
         let daily = try #require(try await store.dailyRows(day...day).first)
         #expect(daily.values[try name("keyboard.day_key_count")] == 50)
@@ -145,7 +160,7 @@ struct DayCloserTests {
         #expect(try await store.dailySummaries(day...day).count == 1)
     }
 
-    @Test func startCrossing0400DuringInitDoesNotSkipClosingYesterday() async throws {
+    @Test func startCrossing0000DuringInitDoesNotSkipClosingYesterday() async throws {
         final class ShiftingClock: @unchecked Sendable {
             private let lock = NSLock()
             private var times: [Date]
@@ -159,7 +174,7 @@ struct DayCloserTests {
         let store = InMemoryFeatureStore()
         let prevDay = day.adding(days: -1)
         try await store.save(dayRow(.keyboard, ["keyboard.key_count": 42], at: date(17, 10), day: prevDay))
-        let clock = ShiftingClock([date(18, 3, 59), date(18, 4, 1)])
+        let clock = ShiftingClock([date(18, 23, 59), date(19, 0, 1)])
         let waits = Mutex<[Date]>([])
         let target = DayCloser(
             extractors: [KeyboardExtractor(), ActivityExtractor(), AppSwitchExtractor()],
@@ -175,7 +190,7 @@ struct DayCloserTests {
         await target.start()
         await target.waitForLoop()
 
-        #expect(waits.withLock { $0 }.first == date(18, 4))
+        #expect(waits.withLock { $0 }.first == date(19, 0))
         let daily = try #require(try await store.dailyRows(prevDay...prevDay).first)
         #expect(daily.values[try name("keyboard.day_key_count")] == 42)
     }
