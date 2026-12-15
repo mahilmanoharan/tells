@@ -42,39 +42,73 @@ final class SystemKeyEventSource: KeyEventSource {
         let context: Context
         let runLoop: CFRunLoop
         let port: PortBox
+        let finished: DispatchSemaphore
     }
 
+    typealias PortFactory = @Sendable (UnsafeMutableRawPointer?) -> CFMachPort?
+    typealias PortEnabler = @Sendable (CFMachPort, Bool) -> Void
+    typealias RunLoopRunner = @Sendable () -> Void
+
     private let running = Mutex<Running?>(nil)
+    private let makePort: PortFactory
+    private let enablePort: PortEnabler
+    private let runLoop: RunLoopRunner
+
+    convenience init() {
+        self.init(
+            makePort: { userInfo in
+                let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) // no flagsChanged
+                return CGEvent.tapCreate(
+                    tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+                    eventsOfInterest: CGEventMask(mask), callback: keyTapCallback, userInfo: userInfo
+                )
+            },
+            enablePort: { CGEvent.tapEnable(tap: $0, enable: $1) },
+            runLoop: { CFRunLoopRun() }
+        )
+    }
+
+    init(
+        makePort: @escaping PortFactory,
+        enablePort: @escaping PortEnabler = { _, _ in },
+        runLoop: @escaping RunLoopRunner = { CFRunLoopRun() }
+    ) {
+        self.makePort = makePort
+        self.enablePort = enablePort
+        self.runLoop = runLoop
+    }
 
     func start(handler: @escaping @Sendable (KeyEvent) -> Void) -> Bool {
         stop()
         let context = Context(handler: handler)
-        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) // no flagsChanged
-        guard let port = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
-            eventsOfInterest: CGEventMask(mask), callback: keyTapCallback,
-            userInfo: Unmanaged.passUnretained(context).toOpaque()
-        ) else { return false }
+        guard let port = makePort(Unmanaged.passUnretained(context).toOpaque()) else { return false }
         let portBox = PortBox(port: port)
         context.setPort(portBox)
 
         let ready = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
         let loopBox = Mutex<LoopHolder?>(nil)
+        let runLoopRunner = runLoop
         let thread = Thread {
+            defer { finished.signal() }
             let runLoop = CFRunLoopGetCurrent()
             let source = CFMachPortCreateRunLoopSource(nil, portBox.port, 0)
             CFRunLoopAddSource(runLoop, source, .commonModes)
             loopBox.withLock { $0 = LoopHolder(runLoop!) }
             ready.signal()
-            CFRunLoopRun()
+            runLoopRunner()
             CFRunLoopRemoveSource(runLoop, source, .commonModes)
         }
         thread.name = "tells.keyboard.tap"
         thread.start()
         ready.wait()
-        guard let runLoop = loopBox.withLock({ $0 })?.runLoop else { return false }
-        CGEvent.tapEnable(tap: port, enable: true)
-        running.withLock { $0 = Running(context: context, runLoop: runLoop, port: portBox) }
+        guard let runLoop = loopBox.withLock({ $0 })?.runLoop else {
+            CFMachPortInvalidate(port)
+            finished.wait()
+            return false
+        }
+        enablePort(port, true)
+        running.withLock { $0 = Running(context: context, runLoop: runLoop, port: portBox, finished: finished) }
         return true
     }
 
@@ -84,9 +118,13 @@ final class SystemKeyEventSource: KeyEventSource {
             return current
         }
         guard let old else { return }
-        CGEvent.tapEnable(tap: old.port.port, enable: false)
-        CFMachPortInvalidate(old.port.port)
-        CFRunLoopStop(old.runLoop)
+        // Hold `old` until the tap thread signals `finished`, so `context` stays valid while callbacks finish.
+        withExtendedLifetime(old) {
+            enablePort(old.port.port, false)
+            CFMachPortInvalidate(old.port.port)
+            CFRunLoopStop(old.runLoop)
+            old.finished.wait()
+        }
     }
 }
 
