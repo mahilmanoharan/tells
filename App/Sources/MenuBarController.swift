@@ -1,4 +1,5 @@
 import AppKit
+import CompanionUI
 
 /// The menu bar item. It is a plain `NSStatusItem` with an `NSMenu`, with no SwiftUI hosting view.
 /// A `MenuBarExtra` keeps a SwiftUI hosting window alive all the time. That window was the
@@ -9,10 +10,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let model: AppModel
     private let statusItem: NSStatusItem?
     private let menu = NSMenu()
+    private let presentAlert: @MainActor (NSAlert) -> NSApplication.ModalResponse
 
     /// `installStatusItem` is false in tests, so they do not add an item to the real menu bar.
-    init(model: AppModel, installStatusItem: Bool = true) {
+    init(
+        model: AppModel,
+        installStatusItem: Bool = true,
+        presentAlert: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
+    ) {
         self.model = model
+        self.presentAlert = presentAlert
         statusItem = installStatusItem ? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength) : nil
         super.init()
         menu.delegate = self
@@ -34,6 +41,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             add(failure, enabled: false, action: nil)
             menu.addItem(.separator())
         }
+        let sizeItem = NSMenuItem(title: "Companion Size", action: nil, keyEquivalent: "")
+        let sizeMenu = NSMenu()
+        sizeMenu.autoenablesItems = false
+        for size in CompanionSize.allCases {
+            let entry = item(size.title) { $0.model.setCompanionSize(size) }
+            entry.state = model.companionSize == size ? .on : .off
+            sizeMenu.addItem(entry)
+        }
+        sizeItem.submenu = sizeMenu
+        menu.addItem(sizeItem)
         add("Check in", enabled: model.canCheckIn) { $0.model.showCheckIn() }
         let pause = NSMenuItem(title: "Pause Tells", action: nil, keyEquivalent: "")
         let pauseMenu = NSMenu()
@@ -89,9 +106,19 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Delete All Data")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard presentAlert(alert) == .alertFirstButtonReturn else { return }
         let model = model
-        Task { try? await model.deleteAllData() }
+        let presentAlert = presentAlert
+        Task {
+            do {
+                try await model.deleteAllData()
+            } catch {
+                let errorAlert = NSAlert()
+                errorAlert.alertStyle = .warning
+                errorAlert.messageText = "Delete failed: \(error.localizedDescription)"
+                _ = presentAlert(errorAlert)
+            }
+        }
     }
 
     /// Folder panel, then `exportGateCSV(to:)`, then one result alert.
@@ -105,10 +132,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         panel.prompt = "Export"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         let model = model
+        let presentAlert = presentAlert
         Task {
             let alert = NSAlert()
             alert.messageText = await model.exportGateCSV(to: folder)
-            alert.runModal()
+            _ = presentAlert(alert)
         }
     }
 }

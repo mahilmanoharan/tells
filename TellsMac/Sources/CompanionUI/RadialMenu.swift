@@ -11,18 +11,19 @@ public enum RadialMenuLayout {
     /// Item centers relative to the companion center. y points up (AppKit). Item 1 is at 12 o'clock,
     /// and the items follow clockwise. If an item would leave `bounds`, all items share a 180 degree arc
     /// that points to the middle of `bounds`.
-    public static func offsets(count: Int, companionCenter: CGPoint, bounds: CGRect?) -> [CGPoint] {
+    public static func offsets(count: Int, companionCenter: CGPoint, bounds: CGRect?,
+                               radius: CGFloat = RadialMenuLayout.radius) -> [CGPoint] {
         guard count > 0 else { return [] }
-        let full = (0..<count).map { point(angle: Double($0) * 2 * .pi / Double(count)) }
+        let full = (0..<count).map { point(angle: Double($0) * 2 * .pi / Double(count), radius: radius) }
         guard let bounds, full.contains(where: { !isInside(companionCenter, $0, bounds) }) else { return full }
         let toCenter = atan2(Double(bounds.midX - companionCenter.x), Double(bounds.midY - companionCenter.y))
-        guard count > 1 else { return [point(angle: toCenter)] }
+        guard count > 1 else { return [point(angle: toCenter, radius: radius)] }
         let step = Double.pi / Double(count - 1)
-        return (0..<count).map { point(angle: toCenter - .pi / 2 + Double($0) * step) }
+        return (0..<count).map { point(angle: toCenter - .pi / 2 + Double($0) * step, radius: radius) }
     }
 
     /// `angle` is clockwise from 12 o'clock.
-    private static func point(angle: Double) -> CGPoint {
+    private static func point(angle: Double, radius: CGFloat) -> CGPoint {
         CGPoint(x: radius * CGFloat(sin(angle)), y: radius * CGFloat(cos(angle)))
     }
 
@@ -130,7 +131,7 @@ public final class RadialMenuModel {
 }
 
 struct RadialMenuView: View {
-    static let side = CGSize(width: 360, height: 260)
+    static let side = CGSize(width: 400, height: 300)
     let model: RadialMenuModel
     @State private var spread = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -168,7 +169,8 @@ struct RadialMenuView: View {
     private func position(of index: Int, extra: CGFloat = 0) -> CGPoint {
         guard spread, model.offsets.indices.contains(index) else { return center }
         let offset = model.offsets[index]
-        let scale = (RadialMenuLayout.radius + extra) / RadialMenuLayout.radius
+        let length = hypot(offset.x, offset.y)
+        let scale = length > 0 ? (length + extra) / length : 1
         return CGPoint(x: center.x + offset.x * scale, y: center.y - offset.y * scale)   // SwiftUI y points down
     }
 
@@ -269,7 +271,9 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
         let center = CGPoint(x: frame.midX, y: frame.midY)
         // DEFAULT: D-093
         let bounds = (companion.panel.screen ?? NSScreen.main)?.visibleFrame
-        let offsets = RadialMenuLayout.offsets(count: experiences.count, companionCenter: center, bounds: bounds)
+        let ringRadius = max(RadialMenuLayout.radius, frame.width / 2 + 28)
+        let offsets = RadialMenuLayout.offsets(count: experiences.count, companionCenter: center, bounds: bounds,
+                                               radius: ringRadius)
         let items = experiences.map { RadialMenuItem(id: $0.id, name: $0.displayName, glyph: $0.glyph) }
         let model = RadialMenuModel(items: items, offsets: offsets)
         model.onChoose = { [weak self] id in self?.choose(id) }

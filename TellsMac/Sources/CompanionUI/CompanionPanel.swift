@@ -1,9 +1,31 @@
 import AppKit
 import SpriteKit
 
+/// User-selectable companion sizes (D-110).
+// DEFAULT: D-110
+public enum CompanionSize: String, Sendable, CaseIterable {
+    case small, medium, large
+
+    public var side: CGFloat {
+        switch self {
+        case .small: 64
+        case .medium: 96
+        case .large: 128
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .small: "Small"
+        case .medium: "Medium"
+        case .large: "Large"
+        }
+    }
+}
+
 /// A floating panel for the companion. It never takes key focus (SPEC.md Section 5).
 public final class CompanionPanel: NSPanel {
-    public static let side: CGFloat = 96
+    public static let side: CGFloat = CompanionSize.medium.side
     let sceneView: CompanionSKView
 
     public init() {
@@ -24,6 +46,7 @@ public final class CompanionPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         setAccessibilityIdentifier("tells.companion.panel")
+        sceneView.autoresizingMask = [.width, .height]
         contentView = sceneView
     }
 
@@ -155,15 +178,44 @@ final class CompanionSKView: SKView {
 @MainActor
 public final class CompanionPanelController: NSObject, NSWindowDelegate {
     static let positionKey = "companion.panelOrigin"
+    static let sizeKey = "companion.size"
 
     let panel = CompanionPanel()
     private let defaults: UserDefaults
     private var hasPlacedPanel = false
+    public private(set) var size: CompanionSize
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        size = defaults.string(forKey: Self.sizeKey).flatMap(CompanionSize.init(rawValue:)) ?? .medium
         super.init()
         panel.delegate = self
+        applyPanelSize(size, recenter: false)
+    }
+
+    /// Resizes the companion panel and saves the choice in `UserDefaults`.
+    public func setSize(_ newSize: CompanionSize) {
+        size = newSize
+        defaults.set(newSize.rawValue, forKey: Self.sizeKey)
+        applyPanelSize(newSize, recenter: hasPlacedPanel)
+    }
+
+    private func applyPanelSize(_ target: CompanionSize, recenter: Bool) {
+        let side = target.side
+        var frame = panel.frame
+        if recenter {
+            let center = NSPoint(x: frame.midX, y: frame.midY)
+            frame = NSRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+            if let screen = (panel.screen ?? NSScreen.main)?.visibleFrame {
+                frame.origin.x = min(max(frame.origin.x, screen.minX), max(screen.minX, screen.maxX - side))
+                frame.origin.y = min(max(frame.origin.y, screen.minY), max(screen.minY, screen.maxY - side))
+            }
+        } else {
+            frame.size = NSSize(width: side, height: side)
+        }
+        panel.setFrame(frame, display: panel.isVisible)
+        panel.sceneView.frame = NSRect(origin: .zero, size: NSSize(width: side, height: side))
+        if hasPlacedPanel { savePosition() }
     }
 
     public var isShown: Bool { panel.isVisible }
@@ -220,7 +272,7 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
             panel.setFrameOrigin(saved)
         } else if let area = NSScreen.main?.visibleFrame {
             let margin: CGFloat = 24 // DEFAULT: D-057
-            panel.setFrameOrigin(NSPoint(x: area.maxX - CompanionPanel.side - margin, y: area.minY + margin))
+            panel.setFrameOrigin(NSPoint(x: area.maxX - panel.frame.width - margin, y: area.minY + margin))
         }
         hasPlacedPanel = true
     }

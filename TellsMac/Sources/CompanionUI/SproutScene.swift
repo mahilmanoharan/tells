@@ -35,29 +35,31 @@ struct SproutPose {
     var flowerScale: CGFloat
     /// Alpha of the marks: tilde, sparkles, "z z". Scattered has no mark, only its leaf pose and fast sway.
     var markAlpha: [CGFloat]
+    /// Alpha of the pot facial expressions: normal, drifting, scattered, social, asleep.
+    var faceAlpha: [CGFloat]
 
     static func target(for state: CompanionState) -> SproutPose {
         switch state {
         case .normal:
             SproutPose(stemControl: CGPoint(x: 48, y: 51), stemTop: CGPoint(x: 48, y: 40), leafBase: CGPoint(x: 48, y: 42),
                        leftLeafAngle: 0, rightLeafAngle: 0, leafColor: RGB(0x5DBB63), potColor: RGB(0xC8724F),
-                       flowerScale: 0, markAlpha: [0, 0, 0])
+                       flowerScale: 0, markAlpha: [0, 0, 0], faceAlpha: [1, 0, 0, 0, 0])
         case .drifting:
             SproutPose(stemControl: CGPoint(x: 50, y: 50), stemTop: CGPoint(x: 58, y: 44), leafBase: CGPoint(x: 58, y: 44),
                        leftLeafAngle: -55, rightLeafAngle: 65, leafColor: RGB(0x8DAA5A), potColor: RGB(0xC8724F),
-                       flowerScale: 0, markAlpha: [1, 0, 0])
+                       flowerScale: 0, markAlpha: [1, 0, 0], faceAlpha: [0, 1, 0, 0, 0])
         case .scattered:
             SproutPose(stemControl: CGPoint(x: 46, y: 52), stemTop: CGPoint(x: 48, y: 40), leafBase: CGPoint(x: 48, y: 42),
                        leftLeafAngle: 22, rightLeafAngle: 32, leafColor: RGB(0x5DBB63), potColor: RGB(0xC8724F),
-                       flowerScale: 0, markAlpha: [0, 0, 0])
+                       flowerScale: 0, markAlpha: [0, 0, 0], faceAlpha: [0, 0, 1, 0, 0])
         case .social:
             SproutPose(stemControl: CGPoint(x: 48, y: 48), stemTop: CGPoint(x: 48, y: 34), leafBase: CGPoint(x: 48, y: 46),
                        leftLeafAngle: -24, rightLeafAngle: 24, leafColor: RGB(0x4FC768), potColor: RGB(0xC8724F),
-                       flowerScale: 1, markAlpha: [0, 1, 0])
+                       flowerScale: 1, markAlpha: [0, 1, 0], faceAlpha: [0, 0, 0, 1, 0])
         case .asleep:
             SproutPose(stemControl: CGPoint(x: 48, y: 52), stemTop: CGPoint(x: 48, y: 42), leafBase: CGPoint(x: 48, y: 44),
                        leftLeafAngle: 62, rightLeafAngle: -62, leafColor: RGB(0x5E8F62), potColor: RGB(0xA9654C),
-                       flowerScale: 0, markAlpha: [0, 0, 1])
+                       flowerScale: 0, markAlpha: [0, 0, 1], faceAlpha: [0, 0, 0, 0, 1])
         }
     }
 
@@ -73,7 +75,8 @@ struct SproutPose {
             leafColor: leafColor.blended(to: other.leafColor, t),
             potColor: potColor.blended(to: other.potColor, t),
             flowerScale: mix(flowerScale, other.flowerScale),
-            markAlpha: zip(markAlpha, other.markAlpha).map { mix($0, $1) }
+            markAlpha: zip(markAlpha, other.markAlpha).map { mix($0, $1) },
+            faceAlpha: zip(faceAlpha, other.faceAlpha).map { mix($0, $1) }
         )
     }
 }
@@ -82,9 +85,11 @@ struct SproutPose {
 /// It has no text node and no number. It draws in SVG space (y down) inside a flipped root node.
 final class SproutScene: SKScene {
     static let side: CGFloat = 96
-    static let outline = NSColor(srgbRed: 0x2B / 255, green: 0x2F / 255, blue: 0x33 / 255, alpha: 1)
+    static let outline = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
     // DEFAULT: D-085
     static let transitionSeconds: TimeInterval = 0.45
+    static let burstClickThreshold = 5
+    static let burstWindowSeconds: TimeInterval = 1.5
 
     private(set) var state: CompanionState = .normal
     /// Called when the scene pauses or resumes itself, so the view can stop its render loop (D-040).
@@ -105,10 +110,13 @@ final class SproutScene: SKScene {
     let flower = SKEffectNode()
     /// Marks in the order of `SproutPose.markAlpha`.
     private(set) var marks: [SKEffectNode] = []
+    /// Expressions on the pot in the order of `SproutPose.faceAlpha`: normal, drifting, scattered, social, asleep.
+    private(set) var faces: [SKEffectNode] = []
     private var markMotion: [SKNode] = []
 
     private var pose = SproutPose.target(for: .normal)
     private var transition: (from: SproutPose, to: SproutPose, start: TimeInterval?)?
+    private var recentClickTimes: [TimeInterval] = []
 
     override init(size: CGSize) {
         super.init(size: size)
@@ -142,19 +150,61 @@ final class SproutScene: SKScene {
         }
     }
 
-    /// A short hop for a click (D-021). It takes 0.2 s.
+    /// A short hop for a click (D-021). Clicking rapidly triggers a burst spin and sparkles.
     // DEFAULT: D-093
-    func playClickReaction() {
+    func playClickReaction(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         let hop = SKAction.sequence([
             .moveBy(x: 0, y: 5, duration: 0.1),
             .moveBy(x: 0, y: -5, duration: 0.1),
         ])
         root.removeAction(forKey: Self.clickKey)
         root.run(hop, withKey: Self.clickKey)
+
+        recentClickTimes = recentClickTimes.filter { time - $0 <= Self.burstWindowSeconds && time >= $0 }
+        recentClickTimes.append(time)
+        if recentClickTimes.count >= Self.burstClickThreshold {
+            recentClickTimes = []
+            playBurstReaction()
+        }
     }
 
     private static let clickKey = "click"
     private static let noticeKey = "notice"
+    private static let burstKey = "burst"
+
+    var isPlayingBurst: Bool { root.action(forKey: Self.burstKey) != nil }
+
+    private func playBurstReaction() {
+        let dance = SKAction.sequence([
+            .group([.moveBy(x: 0, y: 7, duration: 0.12), .rotate(toAngle: Self.radians(-10), duration: 0.12)]),
+            .group([.moveBy(x: 0, y: -7, duration: 0.12), .rotate(toAngle: Self.radians(10), duration: 0.12)]),
+            .group([.moveBy(x: 0, y: 5, duration: 0.12), .rotate(toAngle: Self.radians(-6), duration: 0.12)]),
+            .group([.moveBy(x: 0, y: -5, duration: 0.14), .rotate(toAngle: 0, duration: 0.14)]),
+        ])
+        root.removeAction(forKey: Self.burstKey)
+        root.run(dance, withKey: Self.burstKey)
+
+        let starFill = NSColor(srgbRed: 1, green: 0xC8 / 255, blue: 0x3D / 255, alpha: 1)
+        let offsets: [(CGFloat, CGFloat)] = [(-26, -24), (-16, -34), (0, -38), (16, -34), (26, -24)]
+        for (dx, dy) in offsets {
+            let path = CGMutablePath()
+            Self.addStar(to: path, cx: 0, cy: 0, r: 4.5)
+            let star = SKShapeNode(path: path)
+            star.position = CGPoint(x: 48, y: 38)
+            star.fillColor = starFill
+            styleStroke(star, width: 0.9)
+            root.addChild(star)
+            let pop = SKAction.sequence([
+                .group([
+                    .moveBy(x: dx, y: dy, duration: 0.45),
+                    .rotate(byAngle: .pi, duration: 0.45),
+                    .fadeOut(withDuration: 0.45),
+                ]),
+                .removeFromParent(),
+            ])
+            star.run(pop)
+        }
+    }
 
     /// The nudge notice motion (design/experiences.md Section 9): a side-to-side wobble that takes 1.5 s.
     /// It plays only in the Drifting state. A new state ends it.
@@ -242,6 +292,7 @@ final class SproutScene: SKScene {
 
         buildFlower()
         buildPot()
+        buildFaces()
         buildMarks()
     }
 
@@ -311,6 +362,120 @@ final class SproutScene: SKScene {
         potGroup.addChild(potRim)
         potGroup.addChild(shineNode)
         root.addChild(potGroup)
+    }
+
+    private func buildFaces() {
+        let ink = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+
+        func makeFace(_ build: (SKEffectNode) -> Void) -> SKEffectNode {
+            let face = SKEffectNode()
+            face.shouldRasterize = true
+            build(face)
+            return face
+        }
+
+        func addEyeDot(to parent: SKNode, x: CGFloat, y: CGFloat, r: CGFloat) {
+            let dot = SKShapeNode(circleOfRadius: r)
+            dot.position = CGPoint(x: x, y: y)
+            dot.fillColor = ink
+            dot.lineWidth = 0
+            parent.addChild(dot)
+        }
+
+        func addStroke(to parent: SKNode, width: CGFloat = 1.65, color: NSColor = ink, build: (CGMutablePath) -> Void) {
+            let path = CGMutablePath()
+            build(path)
+            let node = SKShapeNode(path: path)
+            node.strokeColor = color
+            node.fillColor = .clear
+            node.lineWidth = width
+            node.lineCap = .round
+            node.lineJoin = .round
+            parent.addChild(node)
+        }
+
+        // 0: Normal — cute round eyes and smile (DEC-20).
+        let normal = makeFace { face in
+            addEyeDot(to: face, x: 42.5, y: 76.2, r: 2.0)
+            addEyeDot(to: face, x: 53.5, y: 76.2, r: 2.0)
+            addStroke(to: face) { p in
+                p.move(to: CGPoint(x: 45.2, y: 79.4))
+                p.addQuadCurve(to: CGPoint(x: 50.8, y: 79.4), control: CGPoint(x: 48, y: 83.2))
+            }
+        }
+
+        // 1: Drifting — relaxed half-lidded eyes and soft wavy mouth.
+        let drifting = makeFace { face in
+            addStroke(to: face, width: 1.6) { p in
+                p.move(to: CGPoint(x: 40.3, y: 76.2))
+                p.addQuadCurve(to: CGPoint(x: 44.7, y: 76.2), control: CGPoint(x: 42.5, y: 77.7))
+                p.move(to: CGPoint(x: 51.3, y: 76.2))
+                p.addQuadCurve(to: CGPoint(x: 55.7, y: 76.2), control: CGPoint(x: 53.5, y: 77.7))
+            }
+            addStroke(to: face, width: 1.55) { p in
+                p.move(to: CGPoint(x: 45.4, y: 80.5))
+                p.addQuadCurve(to: CGPoint(x: 48, y: 80.5), control: CGPoint(x: 46.7, y: 79.4))
+                p.addQuadCurve(to: CGPoint(x: 50.6, y: 80.5), control: CGPoint(x: 49.3, y: 81.6))
+            }
+        }
+
+        // 2: Scattered — wide eyes with highlights and small surprised "o" mouth.
+        let scattered = makeFace { face in
+            for (ex, hx) in [(CGFloat(42), CGFloat(42.7)), (54, 54.7)] {
+                addEyeDot(to: face, x: ex, y: 75.8, r: 2.35)
+                let sparkle = SKShapeNode(circleOfRadius: 0.7)
+                sparkle.position = CGPoint(x: hx, y: 75.1)
+                sparkle.fillColor = .white
+                sparkle.lineWidth = 0
+                face.addChild(sparkle)
+            }
+            let mouth = SKShapeNode(circleOfRadius: 1.55)
+            mouth.position = CGPoint(x: 48, y: 81.2)
+            mouth.strokeColor = ink
+            mouth.fillColor = .clear
+            mouth.lineWidth = 1.6
+            face.addChild(mouth)
+        }
+
+        // 3: Social — joyful squint eyes, rosy cheeks, and wide smile.
+        let social = makeFace { face in
+            for cx in [CGFloat(38.8), 57.2] {
+                let cheek = SKShapeNode(ellipseOf: CGSize(width: 3.4, height: 2.0))
+                cheek.position = CGPoint(x: cx, y: 78.8)
+                cheek.fillColor = NSColor(srgbRed: 0xF4 / 255, green: 0x8F / 255, blue: 0xB1 / 255, alpha: 0.65)
+                cheek.lineWidth = 0
+                face.addChild(cheek)
+            }
+            addStroke(to: face, width: 1.65) { p in
+                p.move(to: CGPoint(x: 40, y: 77))
+                p.addQuadCurve(to: CGPoint(x: 45, y: 77), control: CGPoint(x: 42.5, y: 73.8))
+                p.move(to: CGPoint(x: 51, y: 77))
+                p.addQuadCurve(to: CGPoint(x: 56, y: 77), control: CGPoint(x: 53.5, y: 73.8))
+            }
+            addStroke(to: face, width: 1.7) { p in
+                p.move(to: CGPoint(x: 44.2, y: 79))
+                p.addQuadCurve(to: CGPoint(x: 51.8, y: 79), control: CGPoint(x: 48, y: 84))
+            }
+        }
+
+        // 4: Asleep — peaceful closed eyes and tiny calm mouth.
+        let asleep = makeFace { face in
+            addStroke(to: face, width: 1.6) { p in
+                p.move(to: CGPoint(x: 40.2, y: 76.4))
+                p.addQuadCurve(to: CGPoint(x: 44.8, y: 76.4), control: CGPoint(x: 42.5, y: 78.6))
+                p.move(to: CGPoint(x: 51.2, y: 76.4))
+                p.addQuadCurve(to: CGPoint(x: 55.8, y: 76.4), control: CGPoint(x: 53.5, y: 78.6))
+            }
+            let mouth = SKShapeNode(circleOfRadius: 1.1)
+            mouth.position = CGPoint(x: 48, y: 81)
+            mouth.strokeColor = ink
+            mouth.fillColor = .clear
+            mouth.lineWidth = 1.4
+            face.addChild(mouth)
+        }
+
+        faces = [normal, drifting, scattered, social, asleep]
+        faces.forEach(root.addChild)
     }
 
     private func buildMarks() {
@@ -394,6 +559,10 @@ final class SproutScene: SKScene {
         for (mark, alpha) in zip(marks, pose.markAlpha) {
             mark.alpha = alpha
             mark.isHidden = alpha < 0.01
+        }
+        for (face, alpha) in zip(faces, pose.faceAlpha) {
+            face.alpha = alpha
+            face.isHidden = alpha < 0.01
         }
     }
 

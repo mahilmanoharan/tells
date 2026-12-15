@@ -68,12 +68,12 @@ struct AppModelTests {
     }
 
     // DEFAULT: D-076
-    @Test func todayChangesAt0400() {
-        let (model, clock) = makeModel(at: date(2026, 11, 22, 1))
+    @Test func todayChangesAt0000() {
+        let (model, clock) = makeModel(at: date(2026, 11, 21, 23, 59))
         #expect(model.today == TellsDay(yyyymmdd: 20261121))
-        clock.date = date(2026, 11, 22, 3, 59)
-        #expect(model.today == TellsDay(yyyymmdd: 20261121))
-        clock.date = date(2026, 11, 22, 4)
+        clock.date = date(2026, 11, 22, 0, 0)
+        #expect(model.today == TellsDay(yyyymmdd: 20261122))
+        clock.date = date(2026, 11, 22, 1, 0)
         #expect(model.today == TellsDay(yyyymmdd: 20261122))
     }
 
@@ -85,16 +85,16 @@ struct AppModelTests {
         #expect(model.canCheckIn)
     }
 
-    @Test func companionIsVisibleAtStart() {
-        #expect(AppModel().isCompanionVisible)
+    @Test func companionIsHiddenAtStart() {
+        #expect(!AppModel().isCompanionVisible)
     }
 
-    @Test func toggleHidesThenShowsCompanion() {
+    @Test func toggleShowsThenHidesCompanion() {
         let model = AppModel()
         model.toggleCompanion()
-        #expect(!model.isCompanionVisible)
-        model.toggleCompanion()
         #expect(model.isCompanionVisible)
+        model.toggleCompanion()
+        #expect(!model.isCompanionVisible)
     }
 
     @Test func visibilityChangeIsReported() {
@@ -103,7 +103,7 @@ struct AppModelTests {
         model.onCompanionVisibilityChange = { seen.append($0) }
         model.toggleCompanion()
         model.toggleCompanion()
-        #expect(seen == [false, true])
+        #expect(seen == [true, false])
     }
 
     @Test func notPausedAtStart() {
@@ -121,20 +121,24 @@ struct AppModelTests {
         #expect(!model.isPaused)
     }
 
-    @Test func pauseUntilTomorrowEndsAtFourNextDay() {
+    @Test func pauseUntilTomorrowEndsAtMidnightNextDay() {
         let (model, clock) = makeModel(at: date(2026, 3, 10, 14))
         model.pauseUntilTomorrow()
-        #expect(model.pauseState == .pausedUntil(date(2026, 3, 11, 4)))
-        clock.date = date(2026, 3, 11, 3, 59)
+        #expect(model.pauseState == .pausedUntil(date(2026, 3, 11, 0)))
+        clock.date = date(2026, 3, 10, 23, 59)
         #expect(model.isPaused)
-        clock.date = date(2026, 3, 11, 4)
+        clock.date = date(2026, 3, 11, 0)
         #expect(!model.isPaused)
     }
 
-    @Test func pauseUntilTomorrowAfterMidnightEndsAtFourSameDay() {
-        let (model, _) = makeModel(at: date(2026, 3, 11, 2))
+    @Test func pauseUntilTomorrowAfterMidnightEndsAtNextMidnight() {
+        let (model, _) = makeModel(at: date(2026, 3, 11, 0))
         model.pauseUntilTomorrow()
-        #expect(model.pauseState == .pausedUntil(date(2026, 3, 11, 4)))
+        #expect(model.pauseState == .pausedUntil(date(2026, 3, 12, 0)))
+
+        let (lateModel, _) = makeModel(at: date(2026, 3, 11, 2))
+        lateModel.pauseUntilTomorrow()
+        #expect(lateModel.pauseState == .pausedUntil(date(2026, 3, 12, 0)))
     }
 
     @Test func pauseUntilResumedNeverEnds() {
@@ -531,7 +535,7 @@ struct NudgeWiringTests {
                 if let name = item.element { result[name] = [100, median][item.offset] }
             }
         return FeatureRow(sensor: .keyboard, schemaVersion: 1, windowStart: start, utcOffsetMinutes: 0,
-                          day: TellsDay(start.addingTimeInterval(-4 * 3600), calendar: Self.utc), coverageSeconds: 300, values: values)
+                          day: TellsDay(start, calendar: Self.utc), coverageSeconds: 300, values: values)
     }
 
     /// 3 usable baseline days around 10:00, then 3 slow windows in the last 30 minutes before `reference`.

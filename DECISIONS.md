@@ -113,3 +113,21 @@ Date: 2026-12-05
 Options: keep the 4 side arcs around the pot in `Scattered`; remove the side arcs and show only the leaf pose and fast sway
 Decision: Remove the 4 side arcs around the pot in `SproutScene` (`design/companion-concepts.md`, `design/mockups/sprout-scattered.svg`).
 Reason: The leaf angles and fast 0.6 s sway show the scattered state cleanly without extra marks next to the pot.
+
+## DEC-18: App Sandbox stays on in Phase 5 (GD-1)
+Date: 2026-12-14
+Options: (a) keep App Sandbox on and drop any private sensor that needs it off; (b) a separate helper without App Sandbox for private sensors only; (c) turn App Sandbox off for the app
+Decision: Option (a). Keep App Sandbox on and drop any private sensor that fails inside it (closes GD-1 in `GATES.md`, continues DEC-9).
+Reason: Keeping App Sandbox on keeps the store in the app container and lets the system block network calls (hard rule 4). Test each private sensor in Phase 5 inside the sandbox and drop any sensor that fails.
+
+## DEC-19: Tells day boundary at 00:00 midnight
+Date: 2026-12-15
+Options: keep the 04:00 day close and day start (DEC-3); move the Tells day boundary to 00:00 midnight local time
+Decision: Day D starts at 00:00 and closes at 00:00 on D+1, local time. This supersedes the 04:00 day boundary in DEC-3 and DEC-16. Day features cover 00:00 on D to 00:00 on D+1. Night features (`activity.sleep_*`) still use 18:00 on D-1 to 14:00 on D, and `activity.late_input_min` uses 22:00 on D-1 to 04:00 on D.
+Reason: A 00:00 boundary matches the local calendar day, `WindowClock` row days, and `design/experiences.md` midnight rules without a 4-hour offset. Keeping `activity.late_input_min` from 22:00 on D-1 to 04:00 on D still catches late Mac use after midnight.
+
+## DEC-20: Cute pot face and expressions on Sprout
+Date: 2026-12-14
+Options: keep Sprout without a face (DEC-1); add a minimal smiley face and 5 state expressions on the pot
+Decision: Add a minimal smiley face on the front of the pot in `SproutScene` (`Normal` dot eyes + smile, `Drifting` half-lidded eyes + wavy mouth, `Scattered` wide eyes + "o" mouth, `Social` happy curved eyes + rosy cheeks + wide smile, `Asleep` closed eyes + calm mouth), updating `design/companion-concepts.md` and `design/mockups/sprout-*.svg`.
+Reason: The operator asked for a friendly smiley face and expressions on the plant pot. Using `SKShapeNode` paths preserves the zero-text rule and blends cleanly across state changes.

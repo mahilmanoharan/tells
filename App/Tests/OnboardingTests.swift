@@ -73,7 +73,7 @@ struct OnboardingTests {
         let model = makeModel(permissions)
         #expect(model.keyboardAvailability == .permissionDenied(.inputMonitoring))
         model.toggleCompanion()
-        #expect(!model.isCompanionVisible)
+        #expect(model.isCompanionVisible)
         model.pauseUntilResumed()
         #expect(model.isPaused)
     }

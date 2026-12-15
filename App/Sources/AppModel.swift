@@ -31,13 +31,20 @@ extension SensorHub: CollectionControlling {}
 @Observable
 @MainActor
 final class AppModel {
-    var isCompanionVisible = true {
+    // DEFAULT: D-109
+    var isCompanionVisible = false {
         didSet { onCompanionVisibilityChange?(isCompanionVisible) }
+    }
+    // DEFAULT: D-110
+    var companionSize = CompanionSize.medium {
+        didSet { onCompanionSizeChange?(companionSize) }
     }
     private(set) var pauseState = PauseState.notPaused
 
     /// The app sets this to show or hide the companion panel.
     @ObservationIgnored var onCompanionVisibilityChange: ((Bool) -> Void)?
+    /// The app sets this to resize the companion panel.
+    @ObservationIgnored var onCompanionSizeChange: ((CompanionSize) -> Void)?
 
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let calendar: Calendar
@@ -392,7 +399,7 @@ final class AppModel {
         }
     }
 
-    /// The Tells day starts at 04:00 (DEC-3). Before 04:00 it is still the day before.
+    /// The Tells day starts at 00:00 midnight (DEC-19).
     // DEFAULT: D-076
     var today: TellsDay {
         TellsDay.activeDay(at: now(), calendar: calendar)
@@ -441,6 +448,10 @@ final class AppModel {
         isCompanionVisible.toggle()
     }
 
+    func setCompanionSize(_ size: CompanionSize) {
+        companionSize = size
+    }
+
     func pause(for duration: TimeInterval) {
         setPauseState(.pausedUntil(now().addingTimeInterval(duration)))
     }
@@ -471,7 +482,7 @@ final class AppModel {
         Task { await refreshCompanionState() }
     }
 
-    /// Ends at the next local 04:00, the day boundary of DEC-3.
+    /// Ends at the next local 00:00 midnight, the day boundary of DEC-19.
     func pauseUntilTomorrow() {
         // DEFAULT: D-056
         setPauseState(.pausedUntil(TellsDay.nextBoundary(after: now(), calendar: calendar)))

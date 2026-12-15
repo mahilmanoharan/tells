@@ -74,6 +74,10 @@ struct SproutSceneTests {
             for (index, mark) in scene.marks.enumerated() {
                 #expect(mark.isHidden == (expectedMark[state]! != index))
             }
+            #expect(scene.faces.count == CompanionState.allCases.count)
+            for (index, face) in scene.faces.enumerated() {
+                #expect(face.isHidden == (CompanionState.allCases[index] != state))
+            }
             #expect(scene.isPaused == (state == .asleep))
         }
     }
@@ -129,6 +133,18 @@ struct SproutSceneTests {
     @Test func sceneHasNoTextNode() {
         let scene = makeScene()
         #expect(!allNodes(scene).contains { $0 is SKLabelNode })
+        #expect(SproutScene.outline == NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+    }
+
+    @Test func rapidClicksTriggerBurstAnimationWithoutLeavingTextNodes() {
+        let scene = makeScene()
+        for step in 0..<4 {
+            scene.playClickReaction(at: 100 + Double(step) * 0.2)
+            #expect(!scene.isPlayingBurst)
+        }
+        scene.playClickReaction(at: 100.8)
+        #expect(scene.isPlayingBurst)
+        #expect(!allNodes(scene).contains { $0 is SKLabelNode })
     }
 
     @Test func panelHoldsOneSKViewAndCanBeDragged() {
@@ -152,5 +168,24 @@ struct SproutSceneTests {
         second.setVisible(true)
         #expect(second.panel.frame.origin == place)
         second.setVisible(false)
+    }
+
+    @Test func sizeChangesPanelFrameAndPersistsAcrossRestart() throws {
+        let suite = "tells.size.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let first = CompanionPanelController(defaults: defaults)
+        #expect(first.size == .medium)
+        #expect(first.panel.frame.size == NSSize(width: 96, height: 96))
+        first.setSize(.large)
+        #expect(first.size == .large)
+        #expect(first.panel.frame.size == NSSize(width: 128, height: 128))
+        first.setSize(.small)
+        #expect(first.panel.frame.size == NSSize(width: 64, height: 64))
+
+        let second = CompanionPanelController(defaults: defaults)
+        #expect(second.size == .small)
+        #expect(second.panel.frame.size == NSSize(width: 64, height: 64))
     }
 }

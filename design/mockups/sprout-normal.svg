@@ -2,11 +2,14 @@
   <title>Sprout, normal state</title>
   <!-- 96 x 96 pt. Transparent background. No rectangle behind the art. -->
   <ellipse cx="48" cy="88" rx="20" ry="3" fill="#000" opacity="0.18"/>
-  <path d="M48 62 L48 40" fill="none" stroke="#2B2F33" stroke-width="2.5" stroke-linecap="round"/>
-  <path d="M48 42 Q34 24 20 32 Q30 46 48 42 Z" fill="#5DBB63" stroke="#2B2F33" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M48 42 Q62 24 76 32 Q66 46 48 42 Z" fill="#5DBB63" stroke="#2B2F33" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M48 42 Q36 34 26 33 M48 42 Q60 34 70 33" fill="none" stroke="#2B2F33" stroke-width="1" opacity="0.5"/>
-  <path d="M30 66 L66 66 L62 86 Q48 89 34 86 Z" fill="#C8724F" stroke="#2B2F33" stroke-width="2.5" stroke-linejoin="round"/>
-  <rect x="27" y="60" width="42" height="9" rx="3" fill="#C8724F" stroke="#2B2F33" stroke-width="2.5"/>
+  <path d="M48 62 L48 40" fill="none" stroke="#000000" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M48 42 Q34 24 20 32 Q30 46 48 42 Z" fill="#5DBB63" stroke="#000000" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M48 42 Q62 24 76 32 Q66 46 48 42 Z" fill="#5DBB63" stroke="#000000" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M48 42 Q36 34 26 33 M48 42 Q60 34 70 33" fill="none" stroke="#000000" stroke-width="1" opacity="0.5"/>
+  <path d="M30 66 L66 66 L62 86 Q48 89 34 86 Z" fill="#C8724F" stroke="#000000" stroke-width="2.5" stroke-linejoin="round"/>
+  <rect x="27" y="60" width="42" height="9" rx="3" fill="#C8724F" stroke="#000000" stroke-width="2.5"/>
   <path d="M36 72 L37 82" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity="0.35"/>
+  <circle cx="42.5" cy="76.2" r="2.0" fill="#000000"/>
+  <circle cx="53.5" cy="76.2" r="2.0" fill="#000000"/>
+  <path d="M45.2 79.4 Q48 83.2 50.8 79.4" fill="none" stroke="#000000" stroke-width="1.65" stroke-linecap="round"/>
 </svg>

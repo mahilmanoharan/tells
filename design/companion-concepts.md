@@ -9,7 +9,7 @@ Each concept has a look, the 5 states in PLAN.md Section 4.4, a click interactio
 - The window is a transparent, floating `NSPanel`. The art has no background rectangle.
 - The canvas is 96 x 96 pt. The art stays inside an 88 x 88 pt safe area. Motion marks can use the full 96 pt.
 - Each mock-up is one static key frame of the state (D-020). The text below gives the motion.
-- Outlines are dark ink (`#2B2F33`), 2 to 2.5 pt. Loose marks (motion arcs, "z", tilde) have a light halo. Thus, the art shows on light and dark desktops.
+- Outlines are dark ink (`#2B2F33`, or pure black `#000000` for Sprout), 2 to 2.5 pt. Loose marks (motion arcs, "z", tilde) have a light halo. Thus, the art shows on light and dark desktops.
 - A soft shadow ellipse under the art shows that it floats.
 - The companion shows no text and no numbers. It shows drift only through its look (Section 4.4).
 - The companion does not show a medical label (hard rule 6). The state names are internal names. Do not show them to the user as a diagnosis.
@@ -68,15 +68,15 @@ The flame has no face. The flame size, color and glow show the state. The lanter
 
 ## Concept C: Sprout
 
-**Look.** A small clay pot with one stem and two leaves. It has no face. The leaf position shows the state, like a plant that opens in the day and folds at night.
+**Look.** A small clay pot with one stem, two leaves and a small face on the front of the pot (DEC-20). The leaf position and pot face expression show the state, like a plant that opens in the day and folds at night.
 
 | State | Mock-up | Look and motion |
 | --- | --- | --- |
-| Normal | `mockups/sprout-normal.svg` | The 2 leaves are open and up. They sway 3 degrees in a 4 s cycle. |
-| Drifting | `mockups/sprout-drifting.svg` | The stem bends to one side. The leaves droop down. The leaf color becomes less bright. A slow tilde mark floats up. |
-| Scattered | `mockups/sprout-scattered.svg` | The leaves point in different directions. They turn quickly. No motion mark shows around the pot (DEC-17). |
-| Social | `mockups/sprout-social.svg` | The leaves open wide. A pink 5-petal flower opens at the top of the stem. Small sparkles show. |
-| Asleep | `mockups/sprout-asleep.svg` | The 2 leaves fold up together around the stem. The pot becomes darker. A "z z" mark shows. |
+| Normal | `mockups/sprout-normal.svg` | The 2 leaves are open and up, and the pot shows round eyes and a smile. Leaves sway 3 degrees in a 4 s cycle. |
+| Drifting | `mockups/sprout-drifting.svg` | The stem bends to one side. The leaves droop down. The pot shows half-lidded eyes and a gentle wavy mouth. A slow tilde mark floats up. |
+| Scattered | `mockups/sprout-scattered.svg` | The leaves point in different directions and turn quickly. The pot shows wide eyes with highlights and a small "o" mouth. No motion mark shows around the pot (DEC-17). |
+| Social | `mockups/sprout-social.svg` | The leaves open wide. A pink 5-petal flower opens at the top of the stem. The pot shows happy curved eyes, rosy cheeks and a wide smile. Small sparkles show. |
+| Asleep | `mockups/sprout-asleep.svg` | The 2 leaves fold up together around the stem. The pot becomes darker with closed eyes and a tiny calm mouth. A "z z" mark shows. |
 
 **Click.** The leaves open wide and the pot bounces 2 pt. The menu items are small round leaves. They grow out on short vines to their positions on the circle.
 
