@@ -97,7 +97,11 @@ final class SproutScene: SKScene {
     var onStateChange: ((CompanionState) -> Void)?
     var onPauseChange: ((Bool) -> Void)?
 
+    private static let pivotCenter = CGPoint(x: 48, y: 60)
+
     private let root = SKNode()
+    private let pivot = SKNode()
+    private let content = SKNode()
     private let stem = SKShapeNode()
     private let stemGroup = SKEffectNode()
     private let potGroup = SKEffectNode()
@@ -131,12 +135,21 @@ final class SproutScene: SKScene {
 
     // MARK: State
 
+    var sceneRootPosition: CGPoint { root.position }
+    var pivotPosition: CGPoint { pivot.position }
+    var pivotRotation: CGFloat { pivot.zRotation }
+
     /// Moves to `newState`. `animated: false` jumps to the final pose and settles at once.
     func setState(_ newState: CompanionState, animated: Bool = true) {
         state = newState
         onStateChange?(newState)
         root.removeAction(forKey: Self.noticeKey)
-        root.position.x = 0
+        root.position = CGPoint(x: 0, y: Self.side)
+        root.zRotation = 0
+        pivot.removeAction(forKey: Self.clickKey)
+        pivot.removeAction(forKey: Self.burstKey)
+        pivot.position = Self.pivotCenter
+        pivot.zRotation = 0
         stopIdleMotion()
         setScenePaused(false)
         let target = SproutPose.target(for: newState)
@@ -153,47 +166,51 @@ final class SproutScene: SKScene {
     /// A short hop for a click (D-021). Clicking rapidly triggers a burst spin and sparkles.
     // DEFAULT: D-093
     func playClickReaction(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        let hop = SKAction.sequence([
-            .moveBy(x: 0, y: 5, duration: 0.1),
-            .moveBy(x: 0, y: -5, duration: 0.1),
-        ])
-        root.removeAction(forKey: Self.clickKey)
-        root.run(hop, withKey: Self.clickKey)
-
         recentClickTimes = recentClickTimes.filter { time - $0 <= Self.burstWindowSeconds && time >= $0 }
         recentClickTimes.append(time)
         if recentClickTimes.count >= Self.burstClickThreshold {
             recentClickTimes = []
             playBurstReaction()
+            return
         }
+
+        guard !isPlayingBurst else { return }
+        let hop = SKAction.sequence([
+            .moveTo(y: Self.pivotCenter.y - 5, duration: 0.1),
+            .moveTo(y: Self.pivotCenter.y, duration: 0.1),
+        ])
+        pivot.removeAction(forKey: Self.clickKey)
+        pivot.zRotation = 0
+        pivot.run(hop, withKey: Self.clickKey)
     }
 
     private static let clickKey = "click"
     private static let noticeKey = "notice"
     private static let burstKey = "burst"
 
-    var isPlayingBurst: Bool { root.action(forKey: Self.burstKey) != nil }
+    var isPlayingBurst: Bool { pivot.action(forKey: Self.burstKey) != nil }
 
     private func playBurstReaction() {
         let dance = SKAction.sequence([
-            .group([.moveBy(x: 0, y: 7, duration: 0.12), .rotate(toAngle: Self.radians(-10), duration: 0.12)]),
-            .group([.moveBy(x: 0, y: -7, duration: 0.12), .rotate(toAngle: Self.radians(10), duration: 0.12)]),
-            .group([.moveBy(x: 0, y: 5, duration: 0.12), .rotate(toAngle: Self.radians(-6), duration: 0.12)]),
-            .group([.moveBy(x: 0, y: -5, duration: 0.14), .rotate(toAngle: 0, duration: 0.14)]),
+            .group([.moveTo(y: Self.pivotCenter.y - 6, duration: 0.12), .rotate(toAngle: Self.radians(-7), duration: 0.12)]),
+            .group([.moveTo(y: Self.pivotCenter.y, duration: 0.12), .rotate(toAngle: Self.radians(7), duration: 0.12)]),
+            .group([.moveTo(y: Self.pivotCenter.y - 4, duration: 0.12), .rotate(toAngle: Self.radians(-5), duration: 0.12)]),
+            .group([.moveTo(y: Self.pivotCenter.y, duration: 0.14), .rotate(toAngle: 0, duration: 0.14)]),
         ])
-        root.removeAction(forKey: Self.burstKey)
-        root.run(dance, withKey: Self.burstKey)
+        pivot.removeAction(forKey: Self.clickKey)
+        pivot.removeAction(forKey: Self.burstKey)
+        pivot.run(dance, withKey: Self.burstKey)
 
         let starFill = NSColor(srgbRed: 1, green: 0xC8 / 255, blue: 0x3D / 255, alpha: 1)
-        let offsets: [(CGFloat, CGFloat)] = [(-26, -24), (-16, -34), (0, -38), (16, -34), (26, -24)]
+        let offsets: [(CGFloat, CGFloat)] = [(-24, -12), (-14, -18), (0, -20), (14, -18), (24, -12)]
         for (dx, dy) in offsets {
             let path = CGMutablePath()
             Self.addStar(to: path, cx: 0, cy: 0, r: 4.5)
             let star = SKShapeNode(path: path)
-            star.position = CGPoint(x: 48, y: 38)
+            star.position = CGPoint(x: 48, y: 36)
             star.fillColor = starFill
             styleStroke(star, width: 0.9)
-            root.addChild(star)
+            content.addChild(star)
             let pop = SKAction.sequence([
                 .group([
                     .moveBy(x: dx, y: dy, duration: 0.45),
@@ -265,19 +282,24 @@ final class SproutScene: SKScene {
         root.yScale = -1
         addChild(root)
 
+        pivot.position = Self.pivotCenter
+        root.addChild(pivot)
+        content.position = CGPoint(x: -Self.pivotCenter.x, y: -Self.pivotCenter.y)
+        pivot.addChild(content)
+
         let shadow = SKShapeNode(ellipseOf: CGSize(width: 40, height: 6))
         shadow.position = CGPoint(x: 48, y: 88)
         shadow.fillColor = NSColor.black.withAlphaComponent(0.18)
         shadow.lineWidth = 0
-        root.addChild(shadow)
+        content.addChild(shadow)
 
         styleStroke(stem, width: 2.5)
         stem.fillColor = .clear
         stemGroup.shouldRasterize = true
         stemGroup.addChild(stem)
-        root.addChild(stemGroup)
+        content.addChild(stemGroup)
 
-        root.addChild(leafSway)
+        content.addChild(leafSway)
         for (leaf, direction) in [(leftLeaf, CGFloat(-1)), (rightLeaf, 1)] {
             let shape = SKShapeNode(path: Self.leafPath(direction: direction))
             styleStroke(shape, width: 2)
@@ -336,7 +358,7 @@ final class SproutScene: SKScene {
         center.fillColor = NSColor(srgbRed: 1, green: 0xC8 / 255, blue: 0x3D / 255, alpha: 1)
         styleStroke(center, width: 1)
         flower.addChild(center)
-        root.addChild(flower)
+        content.addChild(flower)
     }
 
     private func buildPot() {
@@ -361,7 +383,7 @@ final class SproutScene: SKScene {
         potGroup.addChild(potBody)
         potGroup.addChild(potRim)
         potGroup.addChild(shineNode)
-        root.addChild(potGroup)
+        content.addChild(potGroup)
     }
 
     private func buildFaces() {
@@ -475,7 +497,7 @@ final class SproutScene: SKScene {
         }
 
         faces = [normal, drifting, scattered, social, asleep]
-        faces.forEach(root.addChild)
+        faces.forEach(content.addChild)
     }
 
     private func buildMarks() {
@@ -497,7 +519,7 @@ final class SproutScene: SKScene {
             makeMark(stroked: sparks, haloed: false, fill: NSColor(srgbRed: 1, green: 0xC8 / 255, blue: 0x3D / 255, alpha: 1)),
             makeMark(stroked: zz, haloed: true, fill: nil),
         ]
-        marks.forEach(root.addChild)
+        marks.forEach(content.addChild)
     }
 
     /// A mark is a parent (alpha from the pose) and a motion child (idle animation).

@@ -147,6 +147,29 @@ struct SproutSceneTests {
         #expect(!allNodes(scene).contains { $0 is SKLabelNode })
     }
 
+    @Test func rapidClicksNeverDriftPositionOrRotation() {
+        let view = CompanionSKView(frame: NSRect(x: 0, y: 0, width: 96, height: 96))
+        let scene = view.sprout
+        for step in 0..<20 {
+            scene.playClickReaction(at: 200 + Double(step) * 0.05)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            #expect(scene.sceneRootPosition == CGPoint(x: 0, y: 96))
+            #expect(abs(scene.pivotPosition.x - 48) < 0.001)
+            #expect(scene.pivotPosition.y >= 53.9 && scene.pivotPosition.y <= 60.1)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        #expect(scene.sceneRootPosition == CGPoint(x: 0, y: 96))
+        #expect(abs(scene.pivotPosition.x - 48) < 0.001)
+        #expect(abs(scene.pivotPosition.y - 60) < 0.01)
+        #expect(abs(scene.pivotRotation) < 0.001)
+
+        scene.playClickReaction(at: 300)
+        scene.setState(.scattered, animated: false)
+        #expect(scene.sceneRootPosition == CGPoint(x: 0, y: 96))
+        #expect(scene.pivotPosition == CGPoint(x: 48, y: 60))
+        #expect(abs(scene.pivotRotation) < 0.0001)
+    }
+
     @Test func panelHoldsOneSKViewAndCanBeDragged() {
         let panel = CompanionPanel()
         #expect(panel.contentView is SKView)
