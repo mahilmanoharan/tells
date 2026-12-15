@@ -218,6 +218,35 @@ struct RadialMenuControllerTests {
         menu.close()
         companion.setVisible(false)
     }
+
+    @Test func menuStaysCenteredOnCompanionNearTopEdge() throws {
+        guard let area = NSScreen.main?.visibleFrame else { return }
+        let (menu, companion) = makeRig()
+        companion.setVisible(true)
+        let companionFrame = companion.panel.frame
+        companion.panel.setFrameOrigin(NSPoint(
+            x: area.maxX - companionFrame.width - 24,
+            y: area.maxY - companionFrame.height - 8
+        ))
+
+        menu.open()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let panelFrame = menu.menuPanel.frame
+        let updatedCompanionFrame = companion.panel.frame
+        #expect(abs(panelFrame.midX - updatedCompanionFrame.midX) < 0.01)
+        #expect(abs(panelFrame.midY - updatedCompanionFrame.midY) < 0.01)
+        let model = try #require(menu.model)
+        #expect(abs(model.center.x - RadialMenuLayout.panelSize.width / 2) < 0.01)
+        #expect(abs(model.center.y - RadialMenuLayout.panelSize.height / 2) < 0.01)
+
+        menu.menuPanel.setFrameOrigin(NSPoint(x: panelFrame.origin.x - 15, y: panelFrame.origin.y - 40))
+        let shifted = menu.menuPanel.frame
+        #expect(abs((shifted.minX + model.center.x) - updatedCompanionFrame.midX) < 0.01)
+        #expect(abs((shifted.maxY - model.center.y) - updatedCompanionFrame.midY) < 0.01)
+
+        menu.close()
+        companion.setVisible(false)
+    }
 }
 
 @MainActor

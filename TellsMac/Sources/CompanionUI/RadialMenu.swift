@@ -7,6 +7,7 @@ import TellsCore
 public enum RadialMenuLayout {
     public static let itemDiameter: CGFloat = 28
     public static let radius: CGFloat = 76
+    public static let panelSize = CGSize(width: 400, height: 300)
 
     /// Item centers relative to the companion center. y points up (AppKit). Item 1 is at 12 o'clock,
     /// and the items follow clockwise. If an item would leave `bounds`, all items share a 180 degree arc
@@ -91,13 +92,18 @@ public final class RadialMenuModel {
     public private(set) var usedKeyboard = false
     public var hoveredID: String?
     public let offsets: [CGPoint]
+    /// Center of the ring in `RadialMenuView` coordinates (SwiftUI top-left origin).
+    public var center: CGPoint
 
     @ObservationIgnored public var onChoose: ((String) -> Void)?
     @ObservationIgnored public var onClose: (() -> Void)?
 
-    public init(items: [RadialMenuItem], offsets: [CGPoint]) {
+    public init(items: [RadialMenuItem], offsets: [CGPoint],
+                center: CGPoint = CGPoint(x: RadialMenuLayout.panelSize.width / 2,
+                                          y: RadialMenuLayout.panelSize.height / 2)) {
         self.items = items
         self.offsets = offsets
+        self.center = center
     }
 
     public var focusedItem: RadialMenuItem? { items.indices.contains(focusIndex) ? items[focusIndex] : nil }
@@ -131,12 +137,12 @@ public final class RadialMenuModel {
 }
 
 struct RadialMenuView: View {
-    static let side = CGSize(width: 400, height: 300)
+    static let side = RadialMenuLayout.panelSize
     let model: RadialMenuModel
     @State private var spread = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var center: CGPoint { CGPoint(x: Self.side.width / 2, y: Self.side.height / 2) }
+    private var center: CGPoint { model.center }
 
     var body: some View {
         ZStack {
@@ -216,6 +222,9 @@ final class RadialMenuPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /// Transparent padding around the menu may cross the menu bar or Dock while the icons stay centered on Sprout.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
     override func keyDown(with event: NSEvent) {
         if let key = RadialMenuKey(keyCode: event.keyCode, shift: event.modifierFlags.contains(.shift)) {
             onKey?(key)
@@ -281,13 +290,26 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
         self.model = model
 
         let size = RadialMenuView.side
+        let targetFrame = NSRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                                 width: size.width, height: size.height)
         let hosting = NSHostingView(rootView: RadialMenuView(model: model))
         hosting.sizingOptions = []   // D-086: a fixed size, no layout loop
         panel.contentView = hosting
-        panel.setFrame(NSRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
-                              width: size.width, height: size.height), display: false)
+        panel.setFrame(targetFrame, display: false)
         panel.makeKeyAndOrderFront(nil)
+        syncModelCenter()
         loadStates(into: model)
+    }
+
+    private func syncModelCenter() {
+        guard let model else { return }
+        let companionFrame = companion.panel.frame
+        let menuFrame = panel.frame
+        model.center = CGPoint(x: companionFrame.midX - menuFrame.minX, y: menuFrame.maxY - companionFrame.midY)
+    }
+
+    public func windowDidMove(_ notification: Notification) {
+        syncModelCenter()
     }
 
     public func close() {
