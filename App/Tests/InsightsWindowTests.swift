@@ -138,5 +138,6 @@ private final class FakeSuppressHub: CollectionControlling {
     func setPaused(_ paused: Bool) async {}
     func retryUnstarted() async {}
     func hasUnstartedSensors() async -> Bool { false }
+    func clearBufferedData() async {}
     func setKeyboardSuppressed(_ value: Bool) { log.withLock { $0.append(value) } }
 }

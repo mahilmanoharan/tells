@@ -19,6 +19,8 @@ protocol CollectionControlling: Sendable {
     func retryUnstarted() async
     /// True while a sensor is not started, for example for a missing permission.
     func hasUnstartedSensors() async -> Bool
+    /// Discards any raw samples buffered in the current unclosed window.
+    func clearBufferedData() async
     /// D-026: not async, so the calls from the main thread keep their order.
     func setKeyboardSuppressed(_ value: Bool)
 }
@@ -71,6 +73,7 @@ final class AppModel {
     @ObservationIgnored var driftDetector: DriftDetector?
     @ObservationIgnored private var refreshGeneration = 0
     @ObservationIgnored private var latestRefresh: Task<Void, Never>?
+    @ObservationIgnored private var isResetting = false
 
     /// The nudge settings, today's drift periods and the notice limit (design/experiences.md Section 9).
     @ObservationIgnored let nudge: NudgeCoordinator
@@ -122,8 +125,9 @@ final class AppModel {
 
     /// A settings change applies at once: the detector gets the sensitivity, and the companion look follows the switch.
     private func nudgeSettingsChanged() {
+        guard !isResetting else { return }
         Task { [weak self] in
-            guard let self else { return }
+            guard let self, !self.isResetting else { return }
             await driftDetector?.setSensitivity(nudge.settings.sensitivity)
             await refreshCompanionState()
         }
@@ -175,8 +179,7 @@ final class AppModel {
             collectionTasks.append(Task { [weak self] in
                 for await _ in windowCloses {
                     if let today = self?.today {
-                        YouVsMacExperience.purgeStaleForecast(today: today)   // D-094
-                        ExperimentExperience.purgeStaleRecord(today: today)   // D-100
+                        ExperienceStorage.purgeStaleState(today: today)
                     }
                     await self?.refreshCompanionState()
                 }
@@ -209,7 +212,13 @@ final class AppModel {
     }
 
     private func setSystemStop(_ stop: SystemStop, _ isStopped: Bool) {
+        let wasEmpty = systemStops.isEmpty
         if isStopped { systemStops.insert(stop) } else { systemStops.remove(stop) }
+        if !systemStops.isEmpty {
+            cancelPermissionPoll()
+        } else if !wasEmpty {
+            updatePermissionPoll(firstCheckAfterInterval: true)
+        }
         Task { await refreshCompanionState() }
     }
 
@@ -231,6 +240,7 @@ final class AppModel {
     }
 
     private func performRefresh(generation mine: Int) async {
+        guard !isResetting else { return }
         let time = now()
         var signals = CompanionSignals(asleep: isPaused || !systemStops.isEmpty)
         var detectorDrifting: Bool?
@@ -247,7 +257,7 @@ final class AppModel {
             signals.scattered = ScatteredTrigger.isScattered(rows: rows, now: time, today: today)
         }
         // A newer refresh has started while the reads waited. Only the newest result is applied.
-        guard mine == refreshGeneration else { return }
+        guard mine == refreshGeneration, !isResetting else { return }
         // A pause or stop may have come while the reads waited. Asleep must win.
         if isPaused || !systemStops.isEmpty {
             signals = CompanionSignals(asleep: true)
@@ -277,25 +287,18 @@ final class AppModel {
     // DEFAULT: D-088
     private func observePermissionTriggers() {
         let app = NotificationCenter.default
-        let workspace = NSWorkspace.shared.notificationCenter
         pollObservers = [
             (app, app.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updatePermissionPoll() }
             }),
-            (workspace, workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.cancelPermissionPoll() }
-            }),
-            (workspace, workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updatePermissionPoll(firstCheckAfterInterval: true) }
-            }),
         ]
     }
 
-    /// Starts the check loop again. It ends by itself when no sensor waits, and it never runs while paused.
+    /// Starts the check loop again. It ends by itself when no sensor waits, and it never runs while paused or stopped.
     func updatePermissionPoll(firstCheckAfterInterval: Bool = false) {
         permissionPoll?.cancel()
         permissionPoll = nil
-        guard let hub, !collectionTasks.isEmpty, pauseState == .notPaused else { return }
+        guard let hub, !collectionTasks.isEmpty, pauseState == .notPaused, systemStops.isEmpty else { return }
         let interval = permissionPollInterval
         permissionPoll = Task { [weak self] in
             var delay = firstCheckAfterInterval
@@ -304,7 +307,7 @@ final class AppModel {
                     do { try await Task.sleep(for: interval, tolerance: interval / 3) } catch { return }
                 }
                 delay = true
-                guard let self, !Task.isCancelled, self.pauseState == .notPaused else { return }
+                guard let self, !Task.isCancelled, self.pauseState == .notPaused, self.systemStops.isEmpty else { return }
                 self.refreshPermissions()
                 await hub.retryUnstarted()
                 guard await hub.hasUnstartedSensors() else { return }
@@ -392,7 +395,7 @@ final class AppModel {
     /// The Tells day starts at 04:00 (DEC-3). Before 04:00 it is still the day before.
     // DEFAULT: D-076
     var today: TellsDay {
-        TellsDay(now().addingTimeInterval(-4 * 3600), calendar: calendar)
+        TellsDay.activeDay(at: now(), calendar: calendar)
     }
 
     /// The context for the check-in view. nil until P2.8 sets `store`.
@@ -471,30 +474,32 @@ final class AppModel {
     /// Ends at the next local 04:00, the day boundary of DEC-3.
     func pauseUntilTomorrow() {
         // DEFAULT: D-056
-        let boundary = DateComponents(hour: 4, minute: 0)
-        guard let end = calendar.nextDate(after: now(), matching: boundary, matchingPolicy: .nextTime) else {
-            setPauseState(.pausedUntilResumed)
-            return
-        }
-        setPauseState(.pausedUntil(end))
+        setPauseState(.pausedUntil(TellsDay.nextBoundary(after: now(), calendar: calendar)))
     }
 
     /// Deletes all saved data, including the daily summaries (SPEC.md 4.3). The caller asks the user first.
     func deleteAllData(defaults: UserDefaults = .standard) async throws {
-        // The experience state goes too: the experiment record, the forecast and the scores.
-        ExperimentExperience.clearStoredState(defaults: defaults)
-        YouVsMacExperience.clearStoredState(defaults: defaults)
-        // The nudge state and the detector go before the store delete, so a failed delete keeps no old drift.
-        // The detector keeps its state, streaks and cursor from the rows, so a new one starts clean.
-        nudge.resetAll(defaults: defaults)
-        if let store, driftDetector != nil { driftDetector = DriftDetector(store: store, calendar: calendar) }
+        guard !isResetting else { return }
+        isResetting = true
+        defer { isResetting = false }
+        let deleteError: (any Error)?
         do {
+            refreshGeneration += 1
+            await latestRefresh?.value
+            await hub?.clearBufferedData()
+            ExperienceStorage.clearAll(defaults: defaults)
+            // The nudge state and the detector go before the store delete, so a failed delete keeps no old drift.
+            // The detector keeps its state, streaks and cursor from the rows, so a new one starts clean.
+            nudge.resetAll(defaults: defaults)
+            if let store, driftDetector != nil { driftDetector = DriftDetector(store: store, calendar: calendar) }
             try await store?.deleteAll()
+            deleteError = nil
         } catch {
-            await refreshCompanionState()
-            throw error
+            deleteError = error
         }
+        isResetting = false
         await refreshCompanionState()
+        if let deleteError { throw deleteError }
     }
 
     func pauseUntilResumed() {

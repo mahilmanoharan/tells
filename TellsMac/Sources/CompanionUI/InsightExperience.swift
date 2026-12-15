@@ -42,3 +42,30 @@ public protocol InsightExperience: AnyObject, Identifiable where ID == String {
     func makeView(in context: InsightContext) -> AnyView
     func stop()                      // stops Task work, audio and haptics (check 8)
 }
+
+/// Experiences that persist small settings or scores in `UserDefaults`.
+@MainActor
+public protocol StoredStateResetting {
+    static func clearStoredState(defaults: UserDefaults)
+}
+
+/// Central registry for `UserDefaults` lifecycle across all `InsightExperience` plugins.
+/// Adding a new experience that stores `UserDefaults` keys registers it here once so `deleteAllData` cannot miss it.
+@MainActor
+public enum ExperienceStorage {
+    public static let resettableExperiences: [any StoredStateResetting.Type] = [
+        YouVsMacExperience.self,
+        ExperimentExperience.self,
+    ]
+
+    public static func clearAll(defaults: UserDefaults = .standard) {
+        for experience in resettableExperiences {
+            experience.clearStoredState(defaults: defaults)
+        }
+    }
+
+    public static func purgeStaleState(today: TellsDay, defaults: UserDefaults = .standard) {
+        YouVsMacExperience.purgeStaleForecast(today: today, defaults: defaults)
+        ExperimentExperience.purgeStaleRecord(today: today, defaults: defaults)
+    }
+}

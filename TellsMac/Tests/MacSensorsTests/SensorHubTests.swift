@@ -245,4 +245,19 @@ struct SensorHubTests {
         for await sample in stream { kinds.append(sample.kind) }
         #expect(kinds == [.keyUp])
     }
+
+    @Test func clearBufferedDataDiscardsActiveBufferWithoutSavingRows() async throws {
+        let sensor = FakeSensor(.keyboard)
+        let rig = Rig(sensors: [sensor])
+        await rig.hub.run()
+        sensor.emit(SensorSample(sensor: .keyboard, time: Date(), kind: .keyDown))
+        for _ in 0..<400 where await rig.buffer.count(for: .keyboard) == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(await rig.buffer.count(for: .keyboard) == 1)
+
+        await rig.hub.clearBufferedData()
+        #expect(await rig.buffer.count(for: .keyboard) == 0)
+        let rows = try await rig.store.featureRows(nil, in: DateInterval(start: .distantPast, end: .distantFuture))
+        #expect(rows.isEmpty)
+        await rig.hub.shutdown()
+    }
 }

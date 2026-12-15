@@ -137,6 +137,11 @@ public actor SensorHub {
         sensors.contains { !startedIDs.contains($0.id) }
     }
 
+    /// Discards any samples buffered for the active window without saving rows.
+    public func clearBufferedData() async {
+        await clock.discardCurrentWindow(at: now())
+    }
+
     private func stopSensors() async {
         guard isRunning else { return }
         isRunning = false

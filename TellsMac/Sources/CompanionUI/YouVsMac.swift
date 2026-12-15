@@ -368,7 +368,7 @@ struct YouVsMacView: View {
 /// Menu item 1 (design/experiences.md Section 3).
 // DEFAULT: D-094
 @MainActor
-public final class YouVsMacExperience: InsightExperience {
+public final class YouVsMacExperience: InsightExperience, StoredStateResetting {
     public let id = "youVsMac"
     public let displayName = YouVsMacText.name
     public let glyph = "questionmark.circle"

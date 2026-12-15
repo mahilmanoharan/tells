@@ -12,10 +12,12 @@ private actor FakeHub: CollectionControlling {
     func run() async { runCount += 1 }
     func setPaused(_ paused: Bool) async { pausedCalls.append(paused) }
     private(set) var retryCount = 0
+    private(set) var clearCount = 0
     var unstarted = false
     func setUnstarted(_ value: Bool) { unstarted = value }
     func retryUnstarted() async { retryCount += 1 }
     func hasUnstartedSensors() async -> Bool { unstarted }
+    func clearBufferedData() async { clearCount += 1 }
     nonisolated let suppressCalls = Mutex<[Bool]>([])
     nonisolated func setKeyboardSuppressed(_ value: Bool) { suppressCalls.withLock { $0.append(value) } }
 
@@ -249,6 +251,38 @@ struct AppModelTests {
         let atStop = await hub.retryCount
         try? await Task.sleep(for: .milliseconds(100))
         #expect(await hub.retryCount == atStop)
+    }
+
+    @Test func permissionPollStopsDuringDisplaySleepAndSessionResignAndResumesOnWake() async {
+        let hub = FakeHub()
+        await hub.setUnstarted(true)
+        let model = AppModel(hub: hub, permissionPollInterval: .milliseconds(10))
+        model.startCollection()
+        defer { model.stopCollection() }
+
+        for _ in 0..<200 where await hub.retryCount < 2 { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(await hub.retryCount >= 2)
+
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        try? await Task.sleep(for: .milliseconds(30))
+        let atDisplaySleep = await hub.retryCount
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(await hub.retryCount == atDisplaySleep)
+
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        for _ in 0..<200 where await hub.retryCount <= atDisplaySleep { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(await hub.retryCount > atDisplaySleep)
+
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        try? await Task.sleep(for: .milliseconds(30))
+        let atSessionResign = await hub.retryCount
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(await hub.retryCount == atSessionResign)
+
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        for _ in 0..<200 where await hub.retryCount <= atSessionResign { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(await hub.retryCount > atSessionResign)
     }
 
     @Test func failedStoreOpenSetsTheStartupFailure() {
@@ -666,5 +700,71 @@ struct NudgeWiringTests {
         #expect(model.nudge.periods(today: model.today).isEmpty)
         #expect(model.nudge.canPlayNotice(now: Self.noon))
         #expect(model.companionState == .normal)
+    }
+
+    @Test func deleteAllDataClearsHubBufferAndWaitsForInFlightRefreshWithoutSettingsRace() async throws {
+        let name = "tells.nudgewiring.deletehub.\(UUID().uuidString)"
+        let suite = try #require(UserDefaults(suiteName: name))
+        defer { suite.removePersistentDomain(forName: name) }
+
+        let hub = FakeHub()
+        let nudge = NudgeCoordinator(defaults: suite, calendar: Self.utc, isFullScreen: { false })
+        nudge.setSensitivity(.high)
+        let model = AppModel(now: { Self.noon }, calendar: Self.utc, hub: hub, nudge: nudge)
+
+        // Wrap a drifting store in a GatedFeatureStore so an in-flight refresh suspends mid-read while deleteAllData runs.
+        let seeded = try await driftingStore()
+        let gated = GatedDeleteStore(seeded)
+        model.store = gated
+        model.driftDetector = DriftDetector(store: gated, sensitivity: .high, calendar: Self.utc)
+
+        await gated.blockNextAppSwitchRead()
+        let inFlight = Task { await model.refreshCompanionState() }
+        await gated.waitUntilBlocked()
+
+        // While the older refresh is suspended, deleteAllData must wait for it, clear the hub buffer,
+        // suppress settings-change refreshes during reset, and leave a clean .normal state.
+        let deleteTask = Task { try await model.deleteAllData(defaults: suite) }
+        try await Task.sleep(for: .milliseconds(20))
+        await gated.openGate()
+        try await deleteTask.value
+        await inFlight.value
+
+        #expect(await hub.clearCount == 1)
+        #expect(model.companionState == .normal)
+        #expect(model.nudge.settings == NudgeSettings())
+        #expect(model.nudge.periods(today: model.today).isEmpty)
+    }
+
+    private actor GatedDeleteStore: FeatureStore {
+        private let inner: InMemoryFeatureStore
+        private var shouldBlock = false
+        private var isBlocked = false
+        private var waiter: CheckedContinuation<Void, Never>?
+
+        init(_ inner: InMemoryFeatureStore) { self.inner = inner }
+
+        func blockNextAppSwitchRead() { shouldBlock = true }
+        func waitUntilBlocked() async { while !isBlocked { try? await Task.sleep(for: .milliseconds(2)) } }
+        func openGate() { shouldBlock = false; waiter?.resume(); waiter = nil }
+
+        func featureRows(_ sensor: SensorID?, in interval: DateInterval) async throws -> [FeatureRow] {
+            let rows = try await inner.featureRows(sensor, in: interval)
+            if sensor == .appswitch, shouldBlock {
+                shouldBlock = false
+                isBlocked = true
+                await withCheckedContinuation { waiter = $0 }
+            }
+            return rows
+        }
+        func dailyRows(_ days: ClosedRange<TellsDay>) async throws -> [DailyRow] { try await inner.dailyRows(days) }
+        func dailySummaries(_ days: ClosedRange<TellsDay>) async throws -> [DailySummary] { try await inner.dailySummaries(days) }
+        func checkIns(_ days: ClosedRange<TellsDay>) async throws -> [CheckIn] { try await inner.checkIns(days) }
+        func save(_ row: FeatureRow) async throws { try await inner.save(row) }
+        func save(_ row: DailyRow) async throws { try await inner.save(row) }
+        func save(_ summary: DailySummary) async throws { try await inner.save(summary) }
+        func save(_ checkIn: CheckIn) async throws { try await inner.save(checkIn) }
+        func deleteExpired(today: TellsDay) async throws { try await inner.deleteExpired(today: today) }
+        func deleteAll() async throws { try await inner.deleteAll() }
     }
 }

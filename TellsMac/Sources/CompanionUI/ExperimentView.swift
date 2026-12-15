@@ -255,7 +255,7 @@ struct ExperimentView: View {
 /// Menu item 6 (design/experiences.md Section 8).
 // DEFAULT: D-100
 @MainActor
-public final class ExperimentExperience: InsightExperience {
+public final class ExperimentExperience: InsightExperience, StoredStateResetting {
     public let id = "experiment"
     public let displayName = ExperimentText.name
     public let glyph = "flask"
