@@ -102,4 +102,132 @@ struct DayCloserTests {
         #expect(span.start == date(17, 18))
         #expect(span.end == date(19, 4))
     }
+
+    @Test func startAt0200Uses0400AlignedDayForExpireAndDoesNotCloseCurrentDayEarly() async throws {
+        let store = InMemoryFeatureStore()
+        // At 02:00 on Nov 19, current DEC-3 day is Nov 18 (day).
+        // Day `day.adding(days: -30)` is NOT expired when today == Nov 18,
+        // whereas it WOULD be expired if today were mistakenly Nov 19.
+        let boundaryKeep = day.adding(days: -30)
+        try await store.save(DailyRow(day: boundaryKeep, schemaVersions: [:], values: [:]))
+        try await fill(store) // rows for Nov 18
+
+        let target = closer(store, now: date(19, 2))
+        await target.start()
+        await target.stop()
+
+        #expect(try await store.dailyRows(boundaryKeep...boundaryKeep).count == 1)
+        #expect(try await store.dailyRows(day...day).isEmpty)
+    }
+
+    @Test func closeExcludesRowAt0400OnNextDayBoundary() async throws {
+        let store = InMemoryFeatureStore()
+        try await fill(store)
+        // Row at 04:00 on Nov 19 sits exactly on span.end and must not be folded into Nov 18.
+        try await store.save(dayRow(.keyboard, ["keyboard.key_count": 999], at: date(19, 4), day: day))
+
+        await closer(store, now: date(19, 4)).close(day: day)
+
+        let daily = try #require(try await store.dailyRows(day...day).first)
+        #expect(daily.values[try name("keyboard.day_key_count")] == 50)
+    }
+
+    @Test func startAt0900CatchesUpMissedYesterday() async throws {
+        let store = InMemoryFeatureStore()
+        try await fill(store) // rows for Nov 18
+
+        let target = closer(store, now: date(19, 9))
+        await target.start()
+        await target.stop()
+
+        let daily = try #require(try await store.dailyRows(day...day).first)
+        #expect(daily.values[try name("keyboard.day_key_count")] == 50)
+        #expect(try await store.dailySummaries(day...day).count == 1)
+    }
+
+    @Test func startCrossing0400DuringInitDoesNotSkipClosingYesterday() async throws {
+        final class ShiftingClock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var times: [Date]
+            init(_ times: [Date]) { self.times = times }
+            func next() -> Date {
+                lock.lock(); defer { lock.unlock() }
+                if times.count > 1 { return times.removeFirst() }
+                return times[0]
+            }
+        }
+        let store = InMemoryFeatureStore()
+        let prevDay = day.adding(days: -1)
+        try await store.save(dayRow(.keyboard, ["keyboard.key_count": 42], at: date(17, 10), day: prevDay))
+        let clock = ShiftingClock([date(18, 3, 59), date(18, 4, 1)])
+        let waits = Mutex<[Date]>([])
+        let target = DayCloser(
+            extractors: [KeyboardExtractor(), ActivityExtractor(), AppSwitchExtractor()],
+            store: store,
+            calendar: Self.utc,
+            now: { clock.next() },
+            sleepUntil: { until in
+                let count = waits.withLock { $0.append(until); return $0.count }
+                if count > 1 { throw CancellationError() }
+            }
+        )
+
+        await target.start()
+        await target.waitForLoop()
+
+        #expect(waits.withLock { $0 }.first == date(18, 4))
+        let daily = try #require(try await store.dailyRows(prevDay...prevDay).first)
+        #expect(daily.values[try name("keyboard.day_key_count")] == 42)
+    }
+
+    @Test func stopDuringCatchUpPreventsFurtherDailyRowSaves() async throws {
+        actor GatedStore: FeatureStore {
+            let inner: InMemoryFeatureStore
+            private var blocked = false
+            private var entered = false
+            private var waiter: CheckedContinuation<Void, Never>?
+            init(_ inner: InMemoryFeatureStore) { self.inner = inner }
+            func waitUntilBlocked() async { while !entered { try? await Task.sleep(for: .milliseconds(2)) } }
+            func release() { waiter?.resume(); waiter = nil }
+            func featureRows(_ sensor: SensorID?, in interval: DateInterval) async throws -> [FeatureRow] {
+                let rows = try await inner.featureRows(sensor, in: interval)
+                // Block the per-day closeDay read (catchUp passes the multi-day span first, then closeDay reads 1 day span).
+                if !blocked, interval.duration <= 35 * 3600 {
+                    blocked = true
+                    entered = true
+                    await withCheckedContinuation { waiter = $0 }
+                }
+                return rows
+            }
+            func dailyRows(_ days: ClosedRange<TellsDay>) async throws -> [DailyRow] { try await inner.dailyRows(days) }
+            func dailySummaries(_ days: ClosedRange<TellsDay>) async throws -> [DailySummary] { try await inner.dailySummaries(days) }
+            func checkIns(_ days: ClosedRange<TellsDay>) async throws -> [CheckIn] { try await inner.checkIns(days) }
+            func save(_ row: FeatureRow) async throws { try await inner.save(row) }
+            func save(_ row: DailyRow) async throws { try await inner.save(row) }
+            func save(_ summary: DailySummary) async throws { try await inner.save(summary) }
+            func save(_ checkIn: CheckIn) async throws { try await inner.save(checkIn) }
+            func deleteExpired(today: TellsDay) async throws { try await inner.deleteExpired(today: today) }
+            func deleteAll() async throws { try await inner.deleteAll() }
+        }
+
+        let inner = InMemoryFeatureStore()
+        try await fill(inner)
+        let gated = GatedStore(inner)
+        let target = DayCloser(
+            extractors: [KeyboardExtractor(), ActivityExtractor(), AppSwitchExtractor()],
+            store: gated,
+            calendar: Self.utc,
+            now: { date(19, 9) },
+            sleepUntil: { _ in throw CancellationError() }
+        )
+
+        let startTask = Task { await target.start() }
+        await gated.waitUntilBlocked()
+        let stopTask = Task { await target.stop() }
+        await gated.release()
+        await startTask.value
+        await stopTask.value
+
+        #expect(try await inner.dailyRows(day...day).isEmpty)
+    }
 }

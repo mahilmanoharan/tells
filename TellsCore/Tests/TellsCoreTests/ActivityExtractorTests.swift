@@ -295,4 +295,24 @@ struct ActivityExtractorTests {
         #expect(abs(try #require(try value(result, "activity.longest_stretch_min")) - 5.5) < 1e-9)
         #expect(abs(try #require(try value(result, "activity.last_input_min")) - 642) < 1e-9)
     }
+
+    @Test func sleepGapMustEndAtOrBefore1400OnDayD() throws {
+        // Gap 01:00 (60) -> 13:55 (835) is within [-360, 840] and counts as sleep.
+        let valid = extractor.extractDay(
+            [activityRow(55, first: 0, last: 300), activityRow(835, first: 0, last: 300)],
+            day: dayD
+        )
+        #expect(try value(valid, "activity.sleep_start_min") == 60)
+        #expect(try value(valid, "activity.sleep_end_min") == 835)
+        #expect(try value(valid, "activity.sleep_gap_min") == 775)
+
+        // Gap 01:00 (60) -> 15:00 (900) ends after 14:00 (840), so it does not count.
+        let tooLate = extractor.extractDay(
+            [activityRow(55, first: 0, last: 300), activityRow(900, first: 0, last: 300)],
+            day: dayD
+        )
+        #expect(try value(tooLate, "activity.sleep_gap_min") == nil)
+        #expect(try value(tooLate, "activity.sleep_start_min") == nil)
+        #expect(try value(tooLate, "activity.sleep_end_min") == nil)
+    }
 }

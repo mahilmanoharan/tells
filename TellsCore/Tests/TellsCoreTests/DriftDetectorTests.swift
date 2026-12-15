@@ -146,6 +146,102 @@ struct DriftDetectorTests {
         for _ in 0..<3 { await high.advance(with: 1.6) }
         #expect(await high.state == .drifting)
     }
+
+    @Test func failedStoreReadAtNilCursorDoesNotAdvanceCursorAndRetrySucceeds() async throws {
+        actor FlakyStore: FeatureReader {
+            let inner: InMemoryFeatureStore
+            var failFeatureRows = true
+            init(_ inner: InMemoryFeatureStore) { self.inner = inner }
+            func setFail(_ value: Bool) { failFeatureRows = value }
+            func featureRows(_ sensor: SensorID?, in interval: DateInterval) async throws -> [FeatureRow] {
+                if failFeatureRows { throw TestFailure() }
+                return try await inner.featureRows(sensor, in: interval)
+            }
+            func dailyRows(_ days: ClosedRange<TellsDay>) async throws -> [DailyRow] { try await inner.dailyRows(days) }
+            func dailySummaries(_ days: ClosedRange<TellsDay>) async throws -> [DailySummary] { try await inner.dailySummaries(days) }
+            func checkIns(_ days: ClosedRange<TellsDay>) async throws -> [CheckIn] { try await inner.checkIns(days) }
+            struct TestFailure: Error {}
+        }
+
+        let hot = (0..<3).map { Self.typingRow(day: 20, hour: 10, minute: $0 * 5, median: 800) }
+        let inner = try await store(with: Self.baseline(days: [17, 18, 19]) + hot)
+        let flaky = FlakyStore(inner)
+        let detector = DriftDetector(store: flaky, calendar: Self.utc)
+
+        // Initial update fails while cursor is nil; cursor must not skip the 3 hot windows.
+        #expect(await detector.update(now: Self.date(20, 10, 20)) == .normal)
+        await flaky.setFail(false)
+        #expect(await detector.update(now: Self.date(20, 10, 20)) == .drifting)
+    }
+
+    @Test func concurrentUpdatesDoNotDoubleAdvanceStreaks() async throws {
+        actor SlowOnceStore: FeatureReader {
+            let inner: InMemoryFeatureStore
+            private var blocked = false
+            private var entered = false
+            private var waiter: CheckedContinuation<Void, Never>?
+            init(_ inner: InMemoryFeatureStore) { self.inner = inner }
+            func waitEntered() async { while !entered { try? await Task.sleep(for: .milliseconds(2)) } }
+            func release() { waiter?.resume(); waiter = nil }
+            func featureRows(_ sensor: SensorID?, in interval: DateInterval) async throws -> [FeatureRow] {
+                let rows = try await inner.featureRows(sensor, in: interval)
+                if !blocked {
+                    blocked = true
+                    entered = true
+                    await withCheckedContinuation { waiter = $0 }
+                }
+                return rows
+            }
+            func dailyRows(_ days: ClosedRange<TellsDay>) async throws -> [DailyRow] { try await inner.dailyRows(days) }
+            func dailySummaries(_ days: ClosedRange<TellsDay>) async throws -> [DailySummary] { try await inner.dailySummaries(days) }
+            func checkIns(_ days: ClosedRange<TellsDay>) async throws -> [CheckIn] { try await inner.checkIns(days) }
+        }
+
+        // Only 2 hot windows exist; without update serialization, two concurrent updates would reach streak 4 -> .drifting.
+        let hot = (0..<2).map { Self.typingRow(day: 20, hour: 10, minute: $0 * 5, median: 800) }
+        let inner = try await store(with: Self.baseline(days: [17, 18, 19]) + hot)
+        let slow = SlowOnceStore(inner)
+        let detector = DriftDetector(store: slow, calendar: Self.utc)
+        let t = Self.date(20, 10, 20)
+
+        let first = Task { await detector.update(now: t) }
+        await slow.waitEntered()
+        let second = Task { await detector.update(now: t) }
+        try await Task.sleep(for: .milliseconds(20))
+        await slow.release()
+
+        #expect(await first.value == .normal)
+        #expect(await second.value == .normal)
+    }
+
+    @Test func innerZScoreStoreFailureDoesNotSkipTheFailingRow() async throws {
+        actor SecondReadFailsStore: FeatureReader {
+            let inner: InMemoryFeatureStore
+            private var callCount = 0
+            var failOnSecondRead = true
+            init(_ inner: InMemoryFeatureStore) { self.inner = inner }
+            func stopFailing() { failOnSecondRead = false }
+            func featureRows(_ sensor: SensorID?, in interval: DateInterval) async throws -> [FeatureRow] {
+                callCount += 1
+                // Call 1: outer update() fetch; Call 2+: inner zScoreOrThrow() baseline reads.
+                if failOnSecondRead && callCount == 2 { throw TestFailure() }
+                return try await inner.featureRows(sensor, in: interval)
+            }
+            func dailyRows(_ days: ClosedRange<TellsDay>) async throws -> [DailyRow] { try await inner.dailyRows(days) }
+            func dailySummaries(_ days: ClosedRange<TellsDay>) async throws -> [DailySummary] { try await inner.dailySummaries(days) }
+            func checkIns(_ days: ClosedRange<TellsDay>) async throws -> [CheckIn] { try await inner.checkIns(days) }
+            struct TestFailure: Error {}
+        }
+
+        let hot = (0..<3).map { Self.typingRow(day: 20, hour: 10, minute: $0 * 5, median: 800) }
+        let inner = try await store(with: Self.baseline(days: [17, 18, 19]) + hot)
+        let flaky = SecondReadFailsStore(inner)
+        let detector = DriftDetector(store: flaky, calendar: Self.utc)
+
+        #expect(await detector.update(now: Self.date(20, 10, 20)) == .normal)
+        await flaky.stopFailing()
+        #expect(await detector.update(now: Self.date(20, 10, 20)) == .drifting)
+    }
 }
 
 struct ScatteredTriggerTests {

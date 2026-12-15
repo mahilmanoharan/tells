@@ -113,5 +113,27 @@ public struct TellsDay: Hashable, Comparable, Sendable, Codable {
         return TellsDay(moved, calendar: calendar)
     }
 
+    /// Next 04:00 local boundary strictly after `time` (DEC-3, D-056, D-072).
+    public static func nextBoundary(after time: Date, calendar: Calendar = .current) -> Date {
+        calendar.nextDate(after: time, matching: DateComponents(hour: 4, minute: 0),
+                          matchingPolicy: .nextTime) ?? time.addingTimeInterval(86_400)
+    }
+
+    /// Canonical Tells day at `time` using the 04:00 local boundary (DEC-3, D-076).
+    public static func activeDay(at time: Date, calendar: Calendar = .current) -> TellsDay {
+        TellsDay(nextBoundary(after: time, calendar: calendar), calendar: calendar).adding(days: -1)
+    }
+
+    /// Span from 18:00 on day-1 to 04:00 on day+1 in local calendar time (DEC-3).
+    public func nightAndDaySpan(calendar: Calendar = .current) -> DateInterval {
+        func local(_ target: TellsDay, hour: Int) -> Date {
+            calendar.date(from: DateComponents(year: target.yyyymmdd / 10_000,
+                                               month: target.yyyymmdd / 100 % 100,
+                                               day: target.yyyymmdd % 100,
+                                               hour: hour)) ?? .distantPast
+        }
+        return DateInterval(start: local(adding(days: -1), hour: 18), end: local(adding(days: 1), hour: 4))
+    }
+
     public static func < (lhs: TellsDay, rhs: TellsDay) -> Bool { lhs.yyyymmdd < rhs.yyyymmdd }
 }

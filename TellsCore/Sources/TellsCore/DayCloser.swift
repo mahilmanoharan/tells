@@ -18,6 +18,8 @@ public actor DayCloser {
     private let sleepUntil: @Sendable (Date) async throws -> Void
     private let onFailure: @Sendable (any Error) -> Void
     private var loop: Task<Void, Never>?
+    private var startTask: Task<Void, Never>?
+    private var startGeneration = 0
 
     public init(extractors: [any FeatureExtractor], store: any FeatureStore, calendar: Calendar = .current,
                 now: @escaping @Sendable () -> Date = { Date() },
@@ -33,18 +35,50 @@ public actor DayCloser {
         self.onFailure = onFailure
     }
 
-    /// Deletes expired data once, then closes each day at its 04:00 boundary until `stop()`.
+    /// Deletes expired data once, catches up unclosed recent days, then closes each day at its 04:00 boundary until `stop()`.
     public func start() async {
-        loop?.cancel()
-        await expire()
-        loop = Task { [weak self] in await self?.runLoop() }
+        startGeneration += 1
+        let mine = startGeneration
+        let oldStart = startTask
+        let oldLoop = loop
+        startTask = nil
+        loop = nil
+        oldStart?.cancel()
+        oldLoop?.cancel()
+        await oldStart?.value
+        await oldLoop?.value
+        guard mine == startGeneration, !Task.isCancelled else { return }
+
+        let startTime = now()
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.prepareAndRun(startTime: startTime, generation: mine)
+        }
+        startTask = task
+        await task.value
+    }
+
+    private func prepareAndRun(startTime: Date, generation mine: Int) async {
+        let currentDay = nextClose(after: startTime).day
+        await expire(today: currentDay)
+        guard mine == startGeneration, !Task.isCancelled else { return }
+
+        await catchUp(before: currentDay, generation: mine)
+        guard mine == startGeneration, !Task.isCancelled else { return }
+
+        loop = Task { [weak self] in await self?.runLoop(after: startTime) }
     }
 
     public func stop() async {
-        let old = loop
+        startGeneration += 1
+        let oldStart = startTask
+        let oldLoop = loop
+        startTask = nil
         loop = nil
-        old?.cancel()
-        await old?.value
+        oldStart?.cancel()
+        oldLoop?.cancel()
+        await oldStart?.value
+        await oldLoop?.value
     }
 
     func waitForLoop() async { await loop?.value }
@@ -52,16 +86,21 @@ public actor DayCloser {
     /// The day that closes next: the day before the one that holds the 04:00 boundary after `time`.
     func nextClose(after time: Date) -> (day: TellsDay, at: Date) {
         // DEFAULT: D-072
-        let boundary = calendar.nextDate(after: time, matching: DateComponents(hour: 4, minute: 0),
-                                         matchingPolicy: .nextTime) ?? time.addingTimeInterval(86_400)
+        let boundary = TellsDay.nextBoundary(after: time, calendar: calendar)
         return (TellsDay(boundary, calendar: calendar).adding(days: -1), boundary)
     }
 
     /// Makes the day rows of `day`, saves them and deletes expired data.
     func close(day: TellsDay) async {
+        await closeDay(day, generation: nil)
+        await expire(today: day.adding(days: 1))
+    }
+
+    private func closeDay(_ day: TellsDay, generation: Int?) async {
         let span = Self.span(of: day, calendar: calendar)
         do {
-            let rows = try await store.featureRows(nil, in: span)
+            let rows = try await store.featureRows(nil, in: span).filter { $0.windowStart < span.end }
+            if let generation, (generation != startGeneration || Task.isCancelled) { return }
             var values = FeatureVector()
             var versions: [SensorID: Int] = [:]
             for extractor in extractors {
@@ -69,25 +108,48 @@ public actor DayCloser {
                 values.merge(extractor.extractDay(rows, day: day)) { first, _ in first }
                 if rows.contains(where: { $0.sensor == extractor.sensor }) { versions[extractor.sensor] = extractor.schemaVersion }
             }
+            if let generation, (generation != startGeneration || Task.isCancelled) { return }
             try await store.save(DailyRow(day: day, schemaVersions: versions, values: values))
             try await store.save(DailySummary(day: day, values: values.filter { Self.summaryNames.contains($0.key) }))
         } catch {
             onFailure(error)
         }
-        await expire(today: day.adding(days: 1))
+    }
+
+    private func catchUp(before currentDay: TellsDay, generation mine: Int) async {
+        let first = currentDay.adding(days: -Retention.days)
+        let last = currentDay.adding(days: -1)
+        guard first <= last else { return }
+        let range = first...last
+        do {
+            let existing = try await store.dailyRows(range)
+            guard mine == startGeneration, !Task.isCancelled else { return }
+            let closedDays = Set(existing.map(\.day))
+            let span = DateInterval(
+                start: Self.span(of: first, calendar: calendar).start,
+                end: Self.span(of: last, calendar: calendar).end
+            )
+            let rows = try await store.featureRows(nil, in: span)
+            guard mine == startGeneration, !Task.isCancelled else { return }
+            let daysWithRows = Set(rows.map(\.day))
+            for offset in 0..<Retention.days {
+                let day = first.adding(days: offset)
+                guard day <= last, !closedDays.contains(day), daysWithRows.contains(day) else { continue }
+                guard mine == startGeneration, !Task.isCancelled else { return }
+                await closeDay(day, generation: mine)
+            }
+        } catch {
+            onFailure(error)
+        }
     }
 
     /// DEC-3: from 18:00 on day-1 to 04:00 on day+1, local time.
     static func span(of day: TellsDay, calendar: Calendar) -> DateInterval {
-        func local(_ day: TellsDay, hour: Int) -> Date {
-            calendar.date(from: DateComponents(year: day.yyyymmdd / 10_000, month: day.yyyymmdd / 100 % 100,
-                                               day: day.yyyymmdd % 100, hour: hour)) ?? .distantPast
-        }
-        return DateInterval(start: local(day.adding(days: -1), hour: 18), end: local(day.adding(days: 1), hour: 4))
+        day.nightAndDaySpan(calendar: calendar)
     }
 
-    private func runLoop() async {
-        var after = now()
+    private func runLoop(after initialTime: Date) async {
+        var after = initialTime
         while !Task.isCancelled {
             let next = nextClose(after: after)
             after = next.at

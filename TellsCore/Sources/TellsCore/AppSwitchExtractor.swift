@@ -6,6 +6,7 @@ import Foundation
 public struct AppSwitchExtractor: FeatureExtractor {
     public let sensor: SensorID = .appswitch
     public let schemaVersion = 1
+    public var requiredDaySensors: Set<SensorID> { [.appswitch, .activity] }
 
     // DEFAULT: D-066
     static let rateMinInputMinutes = 30.0

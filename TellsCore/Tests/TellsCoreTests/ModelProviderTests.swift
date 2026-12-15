@@ -62,6 +62,21 @@ struct TodayFeaturesTests {
         #expect(result.day == today)
     }
 
+    @Test func computesAppSwitchRateFromActivityRowsWhileIgnoringUnrelatedSensors() throws {
+        let input = try name("activity.input_s")
+        let switches = try name("appswitch.switch_count")
+        let rows = [
+            row(.activity, minute: 0, values: [input: 1800]),
+            row(.activity, minute: 5, values: [input: 1800]),
+            row(.appswitch, minute: 0, values: [switches: 12]),
+            row(.keyboard, minute: 10, values: [input: 9999, switches: 999]),
+        ]
+        let result = TodayFeatures.build(day: today, rows: rows, extractors: [AppSwitchExtractor(), KeyboardExtractor()])
+        #expect(result.values[try name("appswitch.day_switch_count")] == 12)
+        #expect(result.values[try name("appswitch.day_switch_rate_h")] == 12)
+        #expect(result.values[try name("activity.input_min")] == nil)
+    }
+
     @Test func countsDistinctWindowsOfToday() {
         let yesterday = TellsDay(yyyymmdd: 20261120)
         let rows = [

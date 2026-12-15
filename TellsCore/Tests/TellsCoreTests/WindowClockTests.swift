@@ -149,6 +149,70 @@ struct WindowClockTests {
         #expect(!(await clock.isRunning))
         #expect(await buffer.count(for: .appswitch) == 0)
     }
+
+    @Test func addDuringActiveClosePreservesLateSensorForNextWindow() async throws {
+        let store = GatedStore()
+        let buffer = RawEventBuffer()
+        let clock = WindowClock(buffer: buffer, extractors: [KeyboardExtractor(), ActivityExtractor()], store: store,
+                                sleepUntil: { _ in try await Task.sleep(for: .seconds(3600)) })
+        await clock.start(sensors: [.activity], at: t0)
+        let closing = Task { await clock.closeWindow(at: t0.addingTimeInterval(300)) }
+        for _ in 0..<2000 where !store.entered { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(store.entered)
+
+        // Late sensor added while previous close is suspended in save must apply to the next window (300..600).
+        await clock.add(sensors: [.keyboard], at: t0.addingTimeInterval(480))
+        store.release()
+        await closing.value
+
+        await clock.closeWindow(at: t0.addingTimeInterval(600))
+        let keyboardRows = try await store.inner.featureRows(.keyboard, in: DateInterval(start: .distantPast, end: .distantFuture))
+        #expect(keyboardRows.count == 1)
+        #expect(keyboardRows.first?.windowStart == t0.addingTimeInterval(480))
+        #expect(keyboardRows.first?.coverageSeconds == 120)
+        await clock.stop(at: t0.addingTimeInterval(600))
+    }
+
+    @Test func discardCurrentWindowWaitsForActiveCloseAndClearsBuffer() async throws {
+        let store = GatedStore()
+        let buffer = RawEventBuffer()
+        let clock = WindowClock(buffer: buffer, extractors: [KeyboardExtractor(), AppSwitchExtractor()], store: store,
+                                sleepUntil: { _ in try await Task.sleep(for: .seconds(3600)) })
+        await clock.start(sensors: [.keyboard, .appswitch], at: t0)
+        await buffer.append(sample(.appswitch, .appActivated, at: 10, value: 2))
+        await buffer.append(sample(.keyboard, .keyDown, at: 320))
+
+        let closing = Task { await clock.closeWindow(at: t0.addingTimeInterval(300)) }
+        for _ in 0..<2000 where !store.entered { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(store.entered)
+
+        let discard = Task { await clock.discardCurrentWindow(at: t0.addingTimeInterval(350)) }
+        try await Task.sleep(for: .milliseconds(20))
+        store.release()
+        await closing.value
+        await discard.value
+
+        #expect(await buffer.count(for: .keyboard) == 0)
+        #expect(await buffer.count(for: .appswitch) == 0)
+        #expect(await clock.isRunning)
+        await clock.stop(at: t0.addingTimeInterval(600))
+        let postStopRows = try await store.inner.featureRows(nil, in: DateInterval(start: t0, end: t0.addingTimeInterval(700)))
+        // First close saved 2 rows (keyboard + appswitch); partial window from 350..600 had empty buffer and saves keyboard/appswitch with coverage 250.
+        let secondWindow = postStopRows.filter { $0.windowStart == t0.addingTimeInterval(350) }
+        #expect(secondWindow.count == 2)
+        #expect(secondWindow.allSatisfy { $0.coverageSeconds == 250 })
+    }
+
+    @Test func addEmptySensorsDoesNotStartLoop() async {
+        let store = InMemoryFeatureStore()
+        let buffer = RawEventBuffer()
+        let clock = WindowClock(buffer: buffer, extractors: [KeyboardExtractor()], store: store)
+        await clock.start(sensors: [], at: t0)
+        await clock.add(sensors: [], at: t0.addingTimeInterval(10))
+        // waitForLoop returns immediately if no loop was started.
+        await clock.waitForLoop()
+        await clock.stop(at: t0.addingTimeInterval(20))
+    }
 }
 
 private final class GatedStore: FeatureStore {

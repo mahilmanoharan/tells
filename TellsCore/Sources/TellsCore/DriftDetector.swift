@@ -44,6 +44,7 @@ public actor DriftDetector {
     private var startStreak = 0
     private var endStreak = 0
     private var cursor: Date?
+    private var updateGate = ActorSerialGate()
 
     public init(store: any FeatureReader, sensitivity: DriftSensitivity = .medium, calendar: Calendar = .current) {
         self.store = store
@@ -63,11 +64,13 @@ public actor DriftDetector {
     /// The z-score of a typing window, or nil for a window that is not a typing window or when the
     /// baseline has fewer than 3 usable typing days.
     public func zScore(for row: FeatureRow) async -> Double? {
+        try? await zScoreOrThrow(for: row)
+    }
+
+    private func zScoreOrThrow(for row: FeatureRow) async throws -> Double? {
         guard Self.isTypingWindow(row), let name = Self.ikiMedian, let value = row.values[name], value > 0 else { return nil }
         let from = row.windowStart.addingTimeInterval(-Double(Retention.days + 1) * 86_400)
-        guard let history = try? await store.featureRows(.keyboard, in: DateInterval(start: from, end: row.windowStart)) else {
-            return nil
-        }
+        let history = try await store.featureRows(.keyboard, in: DateInterval(start: from, end: row.windowStart))
         let past = history.filter { $0.day < row.day && Self.isTypingWindow($0) }
         let usableDays = Dictionary(grouping: past, by: \.day).filter { $0.value.count >= Self.usableDayWindows }
         let usable = usableDays.keys.sorted(by: >).prefix(Self.baselineDays).reduce(into: [TellsDay: [FeatureRow]]()) { $0[$1] = usableDays[$1] }
@@ -85,14 +88,36 @@ public actor DriftDetector {
 
     /// Reads the keyboard rows that closed since the last call, in order, and gives the drift state.
     public func update(now: Date) async -> DriftState {
+        await acquireUpdateLock()
+        defer { releaseUpdateLock() }
         let from = cursor ?? now.addingTimeInterval(-Self.warmUp)
-        let rows = (try? await store.featureRows(.keyboard, in: DateInterval(start: from, end: max(from, now)))) ?? []
+        let rows: [FeatureRow]
+        do {
+            rows = try await store.featureRows(.keyboard, in: DateInterval(start: from, end: max(from, now)))
+        } catch {
+            return state
+        }
         for row in rows where cursor.map({ row.windowStart > $0 }) ?? true {
-            if let z = await zScore(for: row) { advance(with: z) }
+            let z: Double?
+            do {
+                z = try await zScoreOrThrow(for: row)
+            } catch {
+                return state
+            }
+            if let z { advance(with: z) }
             cursor = row.windowStart
         }
         if cursor == nil { cursor = from }
         return state
+    }
+
+    private func acquireUpdateLock() async {
+        if updateGate.tryAcquire() { return }
+        await withCheckedContinuation { updateGate.enqueue($0) }
+    }
+
+    private func releaseUpdateLock() {
+        updateGate.release()
     }
 
     /// Feeds one z-score to the nudge rule. A window with no z-score changes nothing (D-090).

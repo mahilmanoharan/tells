@@ -38,11 +38,12 @@ public struct TodayFeatures: Sendable, Equatable {
         self.windowCount = windowCount
     }
 
-    /// Pure function. For each extractor, it gives the rows of its sensor to `extractDay`, then merges the vectors.
+    /// Pure function. For each extractor, it gives the rows matching `extractor.requiredDaySensors` to `extractDay`, then merges.
     public static func build(day: TellsDay, rows: [FeatureRow], extractors: [any FeatureExtractor]) -> TodayFeatures {
         var values: FeatureVector = [:]
         for extractor in extractors {
-            let sensorRows = rows.filter { $0.sensor == extractor.sensor }
+            let needed = extractor.requiredDaySensors
+            let sensorRows = rows.filter { needed.contains($0.sensor) }
             values.merge(extractor.extractDay(sensorRows, day: day)) { _, new in new }
         }
         // DEFAULT: D-050

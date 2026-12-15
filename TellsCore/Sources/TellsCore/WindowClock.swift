@@ -21,6 +21,10 @@ public actor WindowClock {
     private var sensorStart: [SensorID: Date] = [:]   // late sensors, until the window closes
     private var lastAppCategory: Double?      // in memory only; stop clears it (D-066)
     private var loop: Task<Void, Never>?
+    private var loopGeneration = 0
+    private var acceptingAdd = false
+    private var lifecycleGate = ActorSerialGate()
+    private var closeGate = ActorSerialGate()
 
     public init(buffer: RawEventBuffer, extractors: [any FeatureExtractor], store: any FeatureStore,
                 calendar: Calendar = .current,
@@ -41,30 +45,49 @@ public actor WindowClock {
     /// Opens a window at `time` for the sensors that run. It ends at the next 5-minute boundary.
     // DEFAULT: D-067
     public func start(sensors: Set<SensorID>, at time: Date) async {
+        await acquireLifecycleLock()
+        defer { releaseLifecycleLock() }
+        acceptingAdd = false
         await endLoop()
-        running = sensors
-        sensorStart = [:]
-        windowStart = time
-        lastAppCategory = nil
+        await acquireCloseLock()
+        do {
+            running = sensors
+            sensorStart = [:]
+            windowStart = time
+            lastAppCategory = nil
+            acceptingAdd = true
+        }
+        releaseCloseLock()
         guard !sensors.isEmpty else { return }
-        loop = Task { [weak self] in await self?.runLoop() }
+        loopGeneration += 1
+        let generation = loopGeneration
+        loop = Task { [weak self] in await self?.runLoop(generation: generation) }
     }
 
     /// Adds sensors that started at `time`, after the window opened. Their row in this window covers
     /// only the time from `time` to the close, and is skipped under 60 s.
     // DEFAULT: D-080
     public func add(sensors: Set<SensorID>, at time: Date) {
-        guard windowStart != nil else { return }
+        guard acceptingAdd, windowStart != nil, !sensors.isEmpty else { return }
         running.formUnion(sensors)
         for sensor in sensors { sensorStart[sensor] = time }
-        if loop == nil { loop = Task { [weak self] in await self?.runLoop() } }
+        if loop == nil {
+            loopGeneration += 1
+            let generation = loopGeneration
+            loop = Task { [weak self] in await self?.runLoop(generation: generation) }
+        }
     }
 
     /// Closes the current window as a partial window. It clears the buffer and the last app category.
     public func stop(at time: Date) async {
+        await acquireLifecycleLock()
+        defer { releaseLifecycleLock() }
+        acceptingAdd = false
         await endLoop()
+        await acquireCloseLock()
+        defer { releaseCloseLock() }
         if let start = windowStart, !running.isEmpty {
-            await close(window: DateInterval(start: start, end: max(start, time)), carryOver: false)
+            await close(window: DateInterval(start: start, end: max(start, time)), carryOver: false, nextWindowStart: nil)
         }
         running = []
         sensorStart = [:]
@@ -73,11 +96,28 @@ public actor WindowClock {
         await buffer.removeAll()
     }
 
+    /// Discards the active window's buffered samples and state without saving rows.
+    /// Waits for any in-flight window close to complete, then resets `windowStart` to `time` if running.
+    public func discardCurrentWindow(at time: Date) async {
+        await acquireLifecycleLock()
+        defer { releaseLifecycleLock() }
+        await acquireCloseLock()
+        defer { releaseCloseLock() }
+        await buffer.removeAll()
+        lastAppCategory = nil
+        sensorStart = [:]
+        if windowStart != nil {
+            windowStart = time
+        }
+    }
+
     /// Closes the window at `boundary` and opens the next one. The loop calls it. Tests call it too.
-    func closeWindow(at boundary: Date) async {
+    func closeWindow(at boundary: Date, generation: Int? = nil) async {
+        await acquireCloseLock()
+        defer { releaseCloseLock() }
+        if let generation, (Task.isCancelled || generation != loopGeneration) { return }
         guard let start = windowStart, !running.isEmpty else { return }
-        await close(window: DateInterval(start: start, end: max(start, boundary)), carryOver: true)
-        windowStart = boundary
+        await close(window: DateInterval(start: start, end: max(start, boundary)), carryOver: true, nextWindowStart: boundary)
     }
 
     public var isRunning: Bool { windowStart != nil }
@@ -90,33 +130,36 @@ public actor WindowClock {
         return Date(timeIntervalSince1970: ((time.timeIntervalSince1970 / length).rounded(.down) + 1) * length)
     }
 
-    private func runLoop() async {
-        while !Task.isCancelled, let start = windowStart {
+    private func runLoop(generation: Int) async {
+        while !Task.isCancelled, generation == loopGeneration, let start = windowStart {
             let boundary = nextBoundary(after: start)
             do { try await sleepUntil(boundary) } catch { return }
-            if Task.isCancelled { return }
-            await closeWindow(at: boundary)
+            if Task.isCancelled || generation != loopGeneration { return }
+            await closeWindow(at: boundary, generation: generation)
         }
     }
 
     /// Cancels the loop and waits for a close that it has started. Actors are reentrant, so start and stop
     /// must not run their own work while a close is suspended (check 2).
     private func endLoop() async {
+        loopGeneration += 1
         let old = loop
         loop = nil
         old?.cancel()
         await old?.value
     }
 
-    private func close(window: DateInterval, carryOver: Bool) async {
+    private func close(window: DateInterval, carryOver: Bool, nextWindowStart: Date?) async {
         let sensors = running
+        let starts = sensorStart
+        sensorStart = [:]
+        windowStart = nextWindowStart
         var inputs: [(any FeatureExtractor, [SensorSample], DateInterval)] = []
         for sensor in sensors.sorted(by: { $0.rawValue < $1.rawValue }) {
             guard let extractor = extractors[sensor] else { continue }
-            let own = DateInterval(start: min(window.end, max(window.start, sensorStart[sensor] ?? window.start)), end: window.end)
+            let own = DateInterval(start: min(window.end, max(window.start, starts[sensor] ?? window.start)), end: window.end)
             inputs.append((extractor, await buffer.samples(for: sensor, in: own), own))
         }
-        sensorStart = [:]
         if let category = Self.lastCategory(in: inputs.first { $0.0.sensor == .appswitch }?.1 ?? []) {
             lastAppCategory = category
         }
@@ -127,6 +170,24 @@ public actor WindowClock {
             // D-066: the next window starts with the app that is in front.
             await buffer.append(SensorSample(sensor: .appswitch, time: window.end, kind: .appFrontmost, value: category))
         }
+    }
+
+    private func acquireLifecycleLock() async {
+        if lifecycleGate.tryAcquire() { return }
+        await withCheckedContinuation { lifecycleGate.enqueue($0) }
+    }
+
+    private func releaseLifecycleLock() {
+        lifecycleGate.release()
+    }
+
+    private func acquireCloseLock() async {
+        if closeGate.tryAcquire() { return }
+        await withCheckedContinuation { closeGate.enqueue($0) }
+    }
+
+    private func releaseCloseLock() {
+        closeGate.release()
     }
 
     private static func lastCategory(in samples: [SensorSample]) -> Double? {

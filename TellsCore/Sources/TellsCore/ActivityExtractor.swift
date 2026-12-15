@@ -16,6 +16,7 @@ public struct ActivityExtractor: FeatureExtractor {
     static let dayEndMin = 1680.0
     static let sleepStartFromMin = -360.0      // 18:00 on D-1
     static let sleepStartToMin = 360.0         // 06:00 on D
+    static let sleepEndToMin = 840.0           // 14:00 on D
     static let lateFromMin = -120.0            // 22:00 on D-1
 
     static let inputS = Self.feature("input_s")
@@ -109,6 +110,7 @@ public struct ActivityExtractor: FeatureExtractor {
     private func addSleep(_ vector: inout FeatureVector, points: [Window]) {
         let candidates = Self.gaps(points).filter {
             $0.startMin >= Self.sleepStartFromMin && $0.startMin <= Self.sleepStartToMin
+                && $0.endMin <= Self.sleepEndToMin
                 && $0.seconds >= Self.sleepMinSeconds
         }
         var best: Gap?
