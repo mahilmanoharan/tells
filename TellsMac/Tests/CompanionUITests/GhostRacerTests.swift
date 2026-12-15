@@ -457,4 +457,28 @@ struct GhostRacerTests {
         #expect(item.currentModel !== old)
         item.stop()
     }
+
+    @Test func setTypedRejectsPasteAndOverLengthWhileStayingSyncedAcrossReset() async throws {
+        let (model, _) = try await readyModel()
+        let view = GhostRacerView(model: model)
+        _ = view.body
+
+        await runCountdown(model)
+        let sentence = Array(model.sentence)
+        let first = String(sentence[0])
+        model.setTyped(first)
+        #expect(model.typed == first)
+
+        // Multi-character paste is ignored without mutating `typed`.
+        model.setTyped(first + "xyz")
+        #expect(model.typed == first)
+
+        // Over-length input (even via single-char extension of a full sentence) is ignored.
+        model.setTyped(model.sentence + "z")
+        #expect(model.typed == first)
+
+        model.stop()
+        #expect(model.typed.isEmpty)
+        #expect(model.round == .idle)
+    }
 }

@@ -189,6 +189,7 @@ struct RadialMenuView: View {
             if inside { model.hoveredID = item.id } else if model.hoveredID == item.id { model.hoveredID = nil }
         }
         .accessibilityLabel(item.accessibilityLabel)
+        .accessibilityIdentifier("tells.radial.item.\(item.id)")
         .accessibilityAddTraits(isFocused ? .isSelected : [])
     }
 }

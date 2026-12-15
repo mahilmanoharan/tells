@@ -403,6 +403,7 @@ final class GhostRacerModel {
 struct GhostRacerView: View {
     let model: GhostRacerModel
     @FocusState private var fieldFocused: Bool
+    @State private var fieldText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -459,11 +460,26 @@ struct GhostRacerView: View {
             } else {
                 sentenceCanvas(ghostPosition: nil)
             }
-            TextField(GhostRacerText.typeHere, text: Binding(get: { model.typed }, set: { model.setTyped($0) }))
+            TextField(GhostRacerText.typeHere, text: $fieldText)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .focused($fieldFocused)
-                .onAppear { fieldFocused = true }
+                .onAppear {
+                    fieldText = model.typed
+                    fieldFocused = true
+                }
+                .onChange(of: fieldText) { _, newValue in
+                    guard newValue != model.typed else { return }
+                    model.setTyped(newValue)
+                    if fieldText != model.typed {
+                        fieldText = model.typed
+                    }
+                }
+                .onChange(of: model.typed) { _, newValue in
+                    if fieldText != newValue {
+                        fieldText = newValue
+                    }
+                }
         case .finished(let result):
             sentenceCanvas(ghostPosition: nil)
             Text(GhostRacerText.yourTime(result.yourSeconds)).font(.headline)

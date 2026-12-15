@@ -21,6 +21,28 @@ struct CompanionPanelTests {
         #expect(!panel.canBecomeKey)
         #expect(!panel.canBecomeMain)
     }
+
+    @Test func sceneViewReleasesOcclusionObserverOnDeallocation() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 96, height: 96),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+
+        weak var weakView: CompanionSKView?
+        autoreleasepool {
+            let view = CompanionSKView(frame: NSRect(x: 0, y: 0, width: 96, height: 96))
+            weakView = view
+            window.contentView = view
+            window.close()
+            window.contentView = nil
+        }
+
+        #expect(weakView == nil)
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+    }
 }
 
 @MainActor

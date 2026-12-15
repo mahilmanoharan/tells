@@ -98,6 +98,7 @@ public struct CheckInView: View {
                 Button(CheckInText.save) { Task { await model.save() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!model.canSave)
+                    .accessibilityIdentifier("tells.checkin.save")
             }
         }
         .padding(20)

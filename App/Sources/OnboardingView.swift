@@ -24,7 +24,9 @@ struct OnboardingView: View {
             Text(PermissionInfo.sharedSentence).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("Continue", action: onContinue).keyboardShortcut(.defaultAction)
+                Button("Continue", action: onContinue)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("tells.onboarding.continue")
             }
         }
         .padding(20)

@@ -23,6 +23,7 @@ public final class CompanionPanel: NSPanel {
         isMovableByWindowBackground = true
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
+        setAccessibilityIdentifier("tells.companion.panel")
         contentView = sceneView
     }
 
@@ -30,12 +31,26 @@ public final class CompanionPanel: NSPanel {
     override public var canBecomeMain: Bool { false }
 }
 
+private final class NotificationToken: @unchecked Sendable {
+    private let token: any NSObjectProtocol
+    private let center: NotificationCenter
+
+    init(token: any NSObjectProtocol, center: NotificationCenter = .default) {
+        self.token = token
+        self.center = center
+    }
+
+    deinit {
+        center.removeObserver(token)
+    }
+}
+
 /// The one SKView of the companion. It draws at 30 fps at most (D-040) and can be dragged.
 final class CompanionSKView: SKView {
     let sprout = SproutScene(size: CGSize(width: SproutScene.side, height: SproutScene.side))
     private var isSuspendedByHost = false
     private var isOccluded = false
-    private var occlusionObserver: (any NSObjectProtocol)?
+    private var occlusionObserver: NotificationToken?
 
     /// Calm states: Normal, Drifting and Asleep. The sway is slow, so a low rate looks the same. Idle CPU cost.
     // DEFAULT: D-089
@@ -61,15 +76,15 @@ final class CompanionSKView: SKView {
     /// The render loop also stops while the panel is fully covered, on another Space, or the screen is off.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
         occlusionObserver = nil
         guard let window else { return }
-        occlusionObserver = NotificationCenter.default.addObserver(
+        let token = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
         ) { [weak self] note in
             guard let window = note.object as? NSWindow else { return }
             MainActor.assumeIsolated { self?.setOccluded(!window.occlusionState.contains(.visible)) }
         }
+        occlusionObserver = NotificationToken(token: token)
     }
 
     private func setOccluded(_ occluded: Bool) {
