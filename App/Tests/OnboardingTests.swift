@@ -98,16 +98,31 @@ struct OnboardingTests {
     @Test func rowButtonsAndStatusText() {
         let permissions = FakePermissions()
         let model = makeModel(permissions)
+        #expect(model.permissionRows[0].title == "Input Monitoring")
         #expect(model.permissionRows[0].statusText == "Not asked")
+        #expect(model.permissionRows[0].badgeText == "Not requested")
+        #expect(model.permissionRows[0].symbolName == "questionmark.circle.fill")
         #expect(model.permissionRows[0].buttonTitle == "Allow…")
         permissions.statuses[.inputMonitoring] = .denied
-        model.refreshPermissions()
+        model.checkPermissionsNow()
         #expect(model.permissionRows[0].statusText == "Denied")
+        #expect(model.permissionRows[0].badgeText == "Needs permission")
+        #expect(model.permissionRows[0].symbolName == "exclamationmark.triangle.fill")
         #expect(model.permissionRows[0].buttonTitle == "Open System Settings")
         permissions.statuses[.inputMonitoring] = .granted
-        model.refreshPermissions()
+        model.checkPermissionsNow()
         #expect(model.permissionRows[0].statusText == "Granted")
+        #expect(model.permissionRows[0].badgeText == "Access granted")
+        #expect(model.permissionRows[0].symbolName == "checkmark.circle.fill")
         #expect(model.permissionRows[0].buttonTitle == nil)
+    }
+
+    @Test func revealAppTriggersFinderAction() {
+        let model = makeModel()
+        var revealed = 0
+        model.revealAppInFinder = { revealed += 1 }
+        model.revealApp()
+        #expect(revealed == 1)
     }
 
     @Test func sentencesAndURLsMatchSpec() {

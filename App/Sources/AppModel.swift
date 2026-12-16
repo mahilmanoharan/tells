@@ -101,6 +101,12 @@ final class AppModel {
     /// The app sets this to open the check-in window.
     @ObservationIgnored var onShowCheckIn: (() -> Void)?
 
+    /// Fired when menu-bar-visible collection or permission state changes.
+    @ObservationIgnored var onStatusChange: (() -> Void)?
+
+    /// Distinct 5-minute windows saved for `today`.
+    private(set) var todayWindowCount = 0
+
     /// `registeredPermissions` lists the permissions that the registered sensors need.
     init(
         now: @escaping () -> Date = { Date() },
@@ -252,6 +258,14 @@ final class AppModel {
         var signals = CompanionSignals(asleep: isPaused || !systemStops.isEmpty)
         var detectorDrifting: Bool?
         if !signals.asleep, let store {
+            let dayStart = calendar.startOfDay(for: time)
+            if dayStart <= time {
+                let todayRows = (try? await store.featureRows(nil, in: DateInterval(start: dayStart, end: time))) ?? []
+                let count = Set(todayRows.filter { $0.day == today }.map(\.windowStart)).count
+                if mine == refreshGeneration, !isResetting {
+                    todayWindowCount = count
+                }
+            }
             if let driftDetector {
                 let drifting = await driftDetector.update(now: time) == .drifting
                 detectorDrifting = drifting
@@ -271,6 +285,7 @@ final class AppModel {
             detectorDrifting = nil
         }
         setCompanionState(CompanionStateRule.state(for: signals))
+        onStatusChange?()
         if let detectorDrifting { noteDrift(detectorDrifting, at: time) }
     }
 
@@ -364,9 +379,24 @@ final class AppModel {
     }
 
     func refreshPermissions() {
+        var changed = false
         for kind in PermissionKind.allCases {
             let status = permissions.status(of: kind)
-            if permissionStatuses[kind] != status { permissionStatuses[kind] = status }
+            if permissionStatuses[kind] != status {
+                permissionStatuses[kind] = status
+                changed = true
+            }
+        }
+        if changed { onStatusChange?() }
+    }
+
+    /// Re-reads permissions now and retries any unstarted sensors immediately when access was granted.
+    func checkPermissionsNow() {
+        refreshPermissions()
+        guard let hub, !collectionTasks.isEmpty, pauseState == .notPaused, systemStops.isEmpty else { return }
+        Task { [weak self] in
+            await hub.retryUnstarted()
+            await self?.refreshCompanionState()
         }
     }
 
@@ -422,6 +452,11 @@ final class AppModel {
     }
 
     var openSettings: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var revealAppInFinder: () -> Void = { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
+
+    func revealApp() {
+        revealAppInFinder()
+    }
 
     func performAction(for kind: PermissionKind) {
         switch permissionStatuses[kind] ?? .notAsked {
@@ -478,6 +513,7 @@ final class AppModel {
 
     private func sendPause() {
         pauseSignals?.yield(pauseState != .notPaused)
+        onStatusChange?()
         updatePermissionPoll()
         Task { await refreshCompanionState() }
     }
@@ -504,6 +540,7 @@ final class AppModel {
             nudge.resetAll(defaults: defaults)
             if let store, driftDetector != nil { driftDetector = DriftDetector(store: store, calendar: calendar) }
             try await store?.deleteAll()
+            todayWindowCount = 0
             deleteError = nil
         } catch {
             deleteError = error

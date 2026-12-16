@@ -24,18 +24,59 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false
-        statusItem?.button?.image = NSImage(systemSymbolName: "leaf", accessibilityDescription: "Tells")
         statusItem?.menu = menu
+        model.onStatusChange = { [weak self] in self?.refreshStatusIndicator() }
+        refreshStatusIndicator()
         rebuild()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        model.refreshPermissions()
         rebuild()
+    }
+
+    var statusSummaryTitle: String {
+        if model.isPaused { return "Status: Paused — resume to record" }
+        if model.keyboardAvailability == .available { return "Status: Recording active" }
+        return "Status: Needs Input Monitoring"
+    }
+
+    var statusButtonTitle: String {
+        if model.isPaused { return " Paused" }
+        if model.keyboardAvailability != .available { return " !" }
+        return ""
+    }
+
+    var statusToolTip: String {
+        if model.isPaused { return "Tells — Paused" }
+        if model.keyboardAvailability == .available { return "Tells — Recording active" }
+        return "Tells — Input Monitoring needed"
+    }
+
+    private func refreshStatusIndicator() {
+        guard let button = statusItem?.button else { return }
+        button.image = NSImage(systemSymbolName: "leaf", accessibilityDescription: statusToolTip)
+        button.imagePosition = .imageLeading
+        button.title = statusButtonTitle
+        button.appearsDisabled = model.isPaused
+        button.toolTip = statusToolTip
     }
 
     /// The menu for the current `AppModel` state.
     func rebuild() {
+        refreshStatusIndicator()
         menu.removeAllItems()
+        let statusEntry = item(statusSummaryTitle, enabled: false, action: nil)
+        let statusIcon = model.isPaused ? "pause.circle"
+            : (model.keyboardAvailability == .available ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+        statusEntry.image = NSImage(systemSymbolName: statusIcon, accessibilityDescription: statusSummaryTitle)
+        menu.addItem(statusEntry)
+        if model.store != nil {
+            let count = model.todayWindowCount
+            let unit = count == 1 ? "window" : "windows"
+            add("Today: \(count) \(unit) saved", enabled: false, action: nil)
+        }
+        menu.addItem(.separator())
         add(model.isCompanionVisible ? "Hide Companion" : "Show Companion") { $0.model.toggleCompanion() }
         if let failure = model.startupFailure {
             add(failure, enabled: false, action: nil)
@@ -63,7 +104,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if model.isPaused {
             add("Resume Tells") { $0.model.resume() }
         }
-        add("Permissions…") { $0.model.showOnboarding() }
+        let permissionsItem = item("Permissions…") { $0.model.showOnboarding() }
+        let permissionIcon = model.keyboardAvailability == .available ? "checkmark.circle" : "exclamationmark.triangle"
+        permissionsItem.image = NSImage(systemSymbolName: permissionIcon, accessibilityDescription: "Permissions")
+        menu.addItem(permissionsItem)
         add("Export CSV for Gate…", enabled: model.canExport) { $0.chooseFolderAndExport() }
         add("Delete All Data…") { $0.confirmAndDeleteAllData() }
         menu.addItem(.separator())

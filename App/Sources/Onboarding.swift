@@ -35,11 +35,35 @@ struct PermissionRow: Equatable, Identifiable {
 
     var id: PermissionKind { kind }
 
+    var title: String {
+        switch kind {
+        case .inputMonitoring: "Input Monitoring"
+        case .microphone: "Microphone"
+        case .bluetooth: "Bluetooth"
+        }
+    }
+
     var statusText: String {
         switch status {
         case .granted: "Granted"
         case .denied: "Denied"
         case .notAsked: "Not asked"
+        }
+    }
+
+    var badgeText: String {
+        switch status {
+        case .granted: "Access granted"
+        case .denied: "Needs permission"
+        case .notAsked: "Not requested"
+        }
+    }
+
+    var symbolName: String {
+        switch status {
+        case .granted: "checkmark.circle.fill"
+        case .denied: "exclamationmark.triangle.fill"
+        case .notAsked: "questionmark.circle.fill"
         }
     }
 

@@ -1,6 +1,7 @@
 import AppKit
 import CompanionUI
 import Foundation
+import MacSensors
 import Testing
 import TellsCore
 @testable import Tells
@@ -17,6 +18,7 @@ struct MenuBarControllerTests {
     @Test func defaultMenuHasAllItems() {
         let (menu, _) = controller()
         #expect(menu.itemTitles == [
+            "Status: Needs Input Monitoring", "-",
             "Show Companion", "Companion Size", "Check in", "Pause Tells", "Permissions…",
             "Export CSV for Gate…", "Delete All Data…", "-", "Quit Tells",
         ])
@@ -28,7 +30,7 @@ struct MenuBarControllerTests {
         let (menu, model) = controller()
         model.isCompanionVisible = true
         menu.rebuild()
-        #expect(menu.itemTitles.first == "Hide Companion")
+        #expect(menu.itemTitles[2] == "Hide Companion")
     }
 
     @Test func storeNilDisablesCheckInAndExport() {
@@ -38,22 +40,39 @@ struct MenuBarControllerTests {
         #expect(menu.item(titled: "Delete All Data…")?.isEnabled == true)
     }
 
-    @Test func storeSetEnablesCheckInAndExport() {
+    @Test func storeSetEnablesCheckInAndExportAndShowsWindowCount() {
         let model = AppModel()
         model.store = InMemoryFeatureStore()
         let (menu, _) = controller(model)
         #expect(menu.item(titled: "Check in")?.isEnabled == true)
         #expect(menu.item(titled: "Export CSV for Gate…")?.isEnabled == true)
+        #expect(menu.itemTitles.contains("Today: 0 windows saved"))
     }
 
-    @Test func pausedMenuShowsResume() {
+    @Test func pausedMenuShowsResumeAndPausedStatus() {
         let (menu, model) = controller()
         model.pauseUntilResumed()
         menu.rebuild()
         #expect(menu.itemTitles.contains("Resume Tells"))
+        #expect(menu.statusSummaryTitle == "Status: Paused — resume to record")
+        #expect(menu.statusButtonTitle == " Paused")
         model.resume()
         menu.rebuild()
         #expect(!menu.itemTitles.contains("Resume Tells"))
+        #expect(menu.statusSummaryTitle == "Status: Needs Input Monitoring")
+        #expect(menu.statusButtonTitle == " !")
+    }
+
+    @Test func grantedPermissionShowsActiveStatusIndicator() {
+        final class GrantedPermissions: PermissionChecking, @unchecked Sendable {
+            func status(of kind: PermissionKind) -> PermissionStatus { .granted }
+            func request(_ kind: PermissionKind) {}
+        }
+        let model = AppModel(permissions: GrantedPermissions())
+        let (menu, _) = controller(model)
+        #expect(menu.statusSummaryTitle == "Status: Recording active")
+        #expect(menu.statusButtonTitle == "")
+        #expect(menu.statusToolTip == "Tells — Recording active")
     }
 
     @Test func startupFailureShowsDisabledLineAndSeparator() {
@@ -62,8 +81,8 @@ struct MenuBarControllerTests {
         let (menu, _) = controller(model)
         let line = menu.item(titled: "Tells could not open its store: x")
         #expect(line?.isEnabled == false)
-        #expect(menu.itemTitles[1] == "Tells could not open its store: x")
-        #expect(menu.itemTitles[2] == "-")
+        #expect(menu.itemTitles[3] == "Tells could not open its store: x")
+        #expect(menu.itemTitles[4] == "-")
     }
 
     @Test func itemActionCallsModel() {
