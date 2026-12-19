@@ -15,51 +15,29 @@ struct MenuBarControllerTests {
         (MenuBarController(model: model, installStatusItem: false, presentAlert: presentAlert), model)
     }
 
-    @Test func defaultMenuHasAllItems() {
+    @Test func openAndCloseFreesHostingControllerAtIdle() async throws {
         let (menu, _) = controller()
-        #expect(menu.itemTitles == [
-            "Status: Needs Input Monitoring", "-",
-            "Show Companion", "Companion Size", "Check in", "Pause Tells", "Permissions…",
-            "Export CSV for Gate…", "Delete All Data…", "-", "Quit Tells",
-        ])
-        #expect(menu.item(titled: "Companion Size")?.submenu?.items.map(\.title) == ["Small", "Medium", "Large"])
-        #expect(menu.item(titled: "Pause Tells")?.submenu?.items.map(\.title) == ["For 1 Hour", "Until Tomorrow", "Until Resumed"])
+        #expect(!menu.hasPopoverContent)
+        menu.openPopover()
+        #expect(menu.hasPopoverContent)
+        menu.closePopover()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!menu.hasPopoverContent)
     }
 
-    @Test func companionTitleFollowsVisibility() {
+    @Test func statusSummaryReflectsPermissionsAndPause() {
         let (menu, model) = controller()
-        model.isCompanionVisible = true
-        menu.rebuild()
-        #expect(menu.itemTitles[2] == "Hide Companion")
-    }
+        #expect(menu.statusSummaryTitle == "Input Monitoring needed")
+        #expect(menu.statusButtonTitle == " !")
+        #expect(menu.statusToolTip == "Tells — Input Monitoring needed")
 
-    @Test func storeNilDisablesCheckInAndExport() {
-        let (menu, _) = controller()
-        #expect(menu.item(titled: "Check in")?.isEnabled == false)
-        #expect(menu.item(titled: "Export CSV for Gate…")?.isEnabled == false)
-        #expect(menu.item(titled: "Delete All Data…")?.isEnabled == true)
-    }
-
-    @Test func storeSetEnablesCheckInAndExportAndShowsWindowCount() {
-        let model = AppModel()
-        model.store = InMemoryFeatureStore()
-        let (menu, _) = controller(model)
-        #expect(menu.item(titled: "Check in")?.isEnabled == true)
-        #expect(menu.item(titled: "Export CSV for Gate…")?.isEnabled == true)
-        #expect(menu.itemTitles.contains("Today: 0 windows saved"))
-    }
-
-    @Test func pausedMenuShowsResumeAndPausedStatus() {
-        let (menu, model) = controller()
         model.pauseUntilResumed()
-        menu.rebuild()
-        #expect(menu.itemTitles.contains("Resume Tells"))
-        #expect(menu.statusSummaryTitle == "Status: Paused — resume to record")
+        #expect(menu.statusSummaryTitle == "Paused")
         #expect(menu.statusButtonTitle == " Paused")
+        #expect(menu.statusToolTip == "Tells — Paused")
+
         model.resume()
-        menu.rebuild()
-        #expect(!menu.itemTitles.contains("Resume Tells"))
-        #expect(menu.statusSummaryTitle == "Status: Needs Input Monitoring")
+        #expect(menu.statusSummaryTitle == "Input Monitoring needed")
         #expect(menu.statusButtonTitle == " !")
     }
 
@@ -70,37 +48,19 @@ struct MenuBarControllerTests {
         }
         let model = AppModel(permissions: GrantedPermissions())
         let (menu, _) = controller(model)
-        #expect(menu.statusSummaryTitle == "Status: Recording active")
+        #expect(menu.statusSummaryTitle == "Recording")
         #expect(menu.statusButtonTitle == "")
-        #expect(menu.statusToolTip == "Tells — Recording active")
+        #expect(menu.statusToolTip == "Tells — Recording")
     }
 
-    @Test func startupFailureShowsDisabledLineAndSeparator() {
+    @Test func trackedSummaryShowsMinutesOnlyWhenStorePresent() {
+        let (noStoreMenu, _) = controller()
+        #expect(noStoreMenu.trackedSummaryText == nil)
+
         let model = AppModel()
-        model.startupFailure = "Tells could not open its store: x"
-        let (menu, _) = controller(model)
-        let line = menu.item(titled: "Tells could not open its store: x")
-        #expect(line?.isEnabled == false)
-        #expect(menu.itemTitles[3] == "Tells could not open its store: x")
-        #expect(menu.itemTitles[4] == "-")
-    }
-
-    @Test func itemActionCallsModel() {
-        let (menu, model) = controller()
-        let item = menu.item(titled: "Show Companion")
-        _ = item?.target?.perform(item?.action)
-        #expect(model.isCompanionVisible == true)
-    }
-
-    @Test func companionSizeSubmenuUpdatesModelAndCheckmark() {
-        let (menu, model) = controller()
-        let submenu = menu.item(titled: "Companion Size")?.submenu
-        #expect(submenu?.item(withTitle: "Medium")?.state == .on)
-        let large = submenu?.item(withTitle: "Large")
-        _ = large?.target?.perform(large?.action)
-        #expect(model.companionSize == .large)
-        menu.rebuild()
-        #expect(menu.item(titled: "Companion Size")?.submenu?.item(withTitle: "Large")?.state == .on)
+        model.store = InMemoryFeatureStore()
+        let (storeMenu, _) = controller(model)
+        #expect(storeMenu.trackedSummaryText == "Starting today")
     }
 
     @Test func deleteAllDataFailurePresentsErrorAlert() async throws {
@@ -128,8 +88,7 @@ struct MenuBarControllerTests {
             return .alertFirstButtonReturn
         }
 
-        let item = try #require(menu.item(titled: "Delete All Data…"))
-        _ = item.target?.perform(item.action)
+        menu.confirmAndDeleteAllData()
         for _ in 0..<400 where alerts.count < 2 {
             try await Task.sleep(for: .milliseconds(5))
         }
@@ -164,8 +123,7 @@ struct MenuBarControllerTests {
             return .alertSecondButtonReturn
         }
 
-        let item = try #require(menu.item(titled: "Delete All Data…"))
-        _ = item.target?.perform(item.action)
+        menu.confirmAndDeleteAllData()
         try await Task.sleep(for: .milliseconds(25))
 
         #expect(alerts == ["Delete all data?"])

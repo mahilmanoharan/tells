@@ -5,37 +5,26 @@ import TellsCore
 struct OnboardingView: View {
     let model: AppModel
     let onContinue: () -> Void
+    @State private var showTroubleshooting = false
+
+    private var primaryRow: PermissionRow? { model.permissionRows.first }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Permissions & Live Status").font(.title2.bold())
-                Text("Check what Tells can access and what is recording on your Mac right now.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            if let row = primaryRow {
+                heroSection(row)
+                statusPill(row)
+                actionSection(row)
             }
 
-            ForEach(model.permissionRows) { row in
-                permissionCard(row)
-            }
-
-            sensorStatusCard
+            Divider()
 
             Text(PermissionInfo.sharedSentence)
-                .font(.footnote)
+                .font(.caption)
                 .foregroundStyle(.secondary)
-
-            HStack {
-                Button("Check Again") { model.checkPermissionsNow() }
-                    .accessibilityIdentifier("tells.onboarding.checkAgain")
-                Spacer()
-                Button("Continue", action: onContinue)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("tells.onboarding.continue")
-            }
         }
-        .padding(20)
-        .frame(width: 470)
+        .padding(22)
+        .frame(width: 400)
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1.5))
@@ -45,88 +34,116 @@ struct OnboardingView: View {
         }
     }
 
-    private func permissionCard(_ row: PermissionRow) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: row.symbolName)
+    private func heroSection(_ row: PermissionRow) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(statusColor(for: row.status).opacity(0.14))
+                    .frame(width: 44, height: 44)
+                Image(systemName: row.status == .granted ? "checkmark.shield.fill" : "keyboard.badge.ellipsis")
+                    .font(.title2)
                     .foregroundStyle(statusColor(for: row.status))
-                Text(row.title).font(.headline)
-                Spacer()
-                Text(row.badgeText)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(statusColor(for: row.status))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(statusColor(for: row.status).opacity(0.14), in: Capsule())
             }
 
-            Text(row.sentence)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(headline(for: row.status))
+                    .font(.title3.bold())
+                Text(row.sentence)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
 
-            if let title = row.buttonTitle {
-                HStack(spacing: 8) {
-                    Button(title) { model.performAction(for: row.kind) }
+    private func statusPill(_ row: PermissionRow) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: row.symbolName)
+                .foregroundStyle(statusColor(for: row.status))
+            Text(statusMessage(for: row.status))
+                .font(.subheadline.weight(.medium))
+            Spacer()
+            if row.status != .granted {
+                Button("Check") { model.checkPermissionsNow() }
+                    .buttonStyle(.borderless)
+                    .font(.caption.weight(.semibold))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(statusColor(for: row.status).opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @ViewBuilder
+    private func actionSection(_ row: PermissionRow) -> some View {
+        if let buttonTitle = row.buttonTitle {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Button(buttonTitle) { model.performAction(for: row.kind) }
                         .buttonStyle(.borderedProminent)
-                    Button("Reveal Tells.app") { model.revealApp() }
+                        .controlSize(.large)
+
+                    Spacer()
+
+                    Button("Done", action: onContinue)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("tells.onboarding.continue")
                 }
 
-                Text(
-                    "Already switched on in System Settings? Rebuilt builds get a new signature. " +
-                    "Select Tells in Input Monitoring, click - to remove the old entry, " +
-                    "add this build with + (or drag from Reveal Tells.app), then click Check Again."
-                )
+                Button("Already switched on in System Settings?") {
+                    showTroubleshooting = true
+                }
+                .buttonStyle(.link)
                 .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-            } else {
-                Text("Permission is active. Keyboard timing updates automatically while Tells runs.")
-                    .font(.caption)
-                    .foregroundStyle(.green)
+                .popover(isPresented: $showTroubleshooting, arrowEdge: .bottom) {
+                    troubleshootingPopover
+                }
+            }
+        } else {
+            HStack {
+                Spacer()
+                Button("Done", action: onContinue)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("tells.onboarding.continue")
             }
         }
-        .padding(12)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.2)))
     }
 
-    private var sensorStatusCard: some View {
-        let keyboardActive = !model.isPaused && model.keyboardAvailability == .available
-        let passiveActive = !model.isPaused
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Recording right now").font(.subheadline.weight(.semibold))
-            sensorLine(
-                name: "Typing rhythm (Keyboard)",
-                detail: model.isPaused ? "Paused"
-                    : (model.keyboardAvailability == .available ? "Recording" : "Paused — needs Input Monitoring"),
-                active: keyboardActive
-            )
-            sensorLine(
-                name: "Mac activity & timing",
-                detail: passiveActive ? "Recording (no permission needed)" : "Paused",
-                active: passiveActive
-            )
-            sensorLine(
-                name: "App categories (no app names)",
-                detail: passiveActive ? "Recording (no permission needed)" : "Paused",
-                active: passiveActive
-            )
-        }
-        .padding(12)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.2)))
-    }
-
-    private func sensorLine(name: String, detail: String, active: Bool) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: active ? "checkmark.circle.fill" : "pause.circle.fill")
+    private var troubleshootingPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Refresh stale permission")
+                .font(.subheadline.bold())
+            Text("1. Open Input Monitoring in System Settings.\n2. Select Tells and click - to remove the older entry.\n3. Click Reveal App below and add this copy with +.")
                 .font(.caption)
-                .foregroundStyle(active ? Color.green : Color.orange)
-            Text(name).font(.caption.weight(.medium))
-            Spacer()
-            Text(detail).font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("Reveal App") { model.revealApp() }
+                    .buttonStyle(.bordered)
+                Button("Check Again") { model.checkPermissionsNow() }
+                    .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.small)
+        }
+        .padding(14)
+        .frame(width: 280)
+    }
+
+    private func headline(for status: PermissionStatus) -> String {
+        switch status {
+        case .granted: "Input Monitoring active"
+        case .denied: "Enable Input Monitoring"
+        case .notAsked: "Allow Input Monitoring"
+        }
+    }
+
+    private func statusMessage(for status: PermissionStatus) -> String {
+        switch status {
+        case .granted: "Typing rhythm is recording"
+        case .denied: "Permission needed in System Settings"
+        case .notAsked: "Waiting for permission"
         }
     }
 

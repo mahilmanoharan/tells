@@ -1,15 +1,15 @@
 import AppKit
 import CompanionUI
+import SwiftUI
 
-/// The menu bar item. It is a plain `NSStatusItem` with an `NSMenu`, with no SwiftUI hosting view.
-/// A `MenuBarExtra` keeps a SwiftUI hosting window alive all the time. That window was the
-/// likely source of the idle crash in `NSHostingView.windowDidLayout` (crash 2026-11-21 22:29).
+/// The menu bar item and transient SwiftUI popover.
+/// Zero hosting view stays allocated while the popover is closed (D-086, D-096).
 // DEFAULT: D-086
 @MainActor
-final class MenuBarController: NSObject, NSMenuDelegate {
+final class MenuBarController: NSObject, NSPopoverDelegate {
     private let model: AppModel
     private let statusItem: NSStatusItem?
-    private let menu = NSMenu()
+    private let popover = NSPopover()
     private let presentAlert: @MainActor (NSAlert) -> NSApplication.ModalResponse
 
     /// `installStatusItem` is false in tests, so they do not add an item to the real menu bar.
@@ -22,23 +22,25 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         self.presentAlert = presentAlert
         statusItem = installStatusItem ? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength) : nil
         super.init()
-        menu.delegate = self
-        menu.autoenablesItems = false
-        statusItem?.menu = menu
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
+        if let button = statusItem?.button {
+            button.target = self
+            button.action = #selector(handleStatusClick(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
         model.onStatusChange = { [weak self] in self?.refreshStatusIndicator() }
         refreshStatusIndicator()
-        rebuild()
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        model.refreshPermissions()
-        rebuild()
-    }
+    var isPopoverShown: Bool { popover.isShown }
+    var hasPopoverContent: Bool { popover.contentViewController != nil }
 
     var statusSummaryTitle: String {
-        if model.isPaused { return "Status: Paused — resume to record" }
-        if model.keyboardAvailability == .available { return "Status: Recording active" }
-        return "Status: Needs Input Monitoring"
+        if model.isPaused { return "Paused" }
+        if model.keyboardAvailability == .available { return "Recording" }
+        return "Input Monitoring needed"
     }
 
     var statusButtonTitle: String {
@@ -49,11 +51,17 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     var statusToolTip: String {
         if model.isPaused { return "Tells — Paused" }
-        if model.keyboardAvailability == .available { return "Tells — Recording active" }
+        if model.keyboardAvailability == .available { return "Tells — Recording" }
         return "Tells — Input Monitoring needed"
     }
 
-    private func refreshStatusIndicator() {
+    var trackedSummaryText: String? {
+        guard model.store != nil else { return nil }
+        let minutes = model.todayWindowCount * 5
+        return minutes > 0 ? "\(minutes)m tracked today" : "Starting today"
+    }
+
+    func refreshStatusIndicator() {
         guard let button = statusItem?.button else { return }
         button.image = NSImage(systemSymbolName: "leaf", accessibilityDescription: statusToolTip)
         button.imagePosition = .imageLeading
@@ -62,88 +70,54 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         button.toolTip = statusToolTip
     }
 
-    /// The menu for the current `AppModel` state.
-    func rebuild() {
-        refreshStatusIndicator()
-        menu.removeAllItems()
-        let statusEntry = item(statusSummaryTitle, enabled: false, action: nil)
-        let statusIcon = model.isPaused ? "pause.circle"
-            : (model.keyboardAvailability == .available ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-        statusEntry.image = NSImage(systemSymbolName: statusIcon, accessibilityDescription: statusSummaryTitle)
-        menu.addItem(statusEntry)
-        if model.store != nil {
-            let count = model.todayWindowCount
-            let unit = count == 1 ? "window" : "windows"
-            add("Today: \(count) \(unit) saved", enabled: false, action: nil)
-        }
-        menu.addItem(.separator())
-        add(model.isCompanionVisible ? "Hide Companion" : "Show Companion") { $0.model.toggleCompanion() }
-        if let failure = model.startupFailure {
-            add(failure, enabled: false, action: nil)
-            menu.addItem(.separator())
-        }
-        let sizeItem = NSMenuItem(title: "Companion Size", action: nil, keyEquivalent: "")
-        let sizeMenu = NSMenu()
-        sizeMenu.autoenablesItems = false
-        for size in CompanionSize.allCases {
-            let entry = item(size.title) { $0.model.setCompanionSize(size) }
-            entry.state = model.companionSize == size ? .on : .off
-            sizeMenu.addItem(entry)
-        }
-        sizeItem.submenu = sizeMenu
-        menu.addItem(sizeItem)
-        add("Check in", enabled: model.canCheckIn) { $0.model.showCheckIn() }
-        let pause = NSMenuItem(title: "Pause Tells", action: nil, keyEquivalent: "")
-        let pauseMenu = NSMenu()
-        pauseMenu.autoenablesItems = false
-        pauseMenu.addItem(item("For 1 Hour") { $0.model.pause(for: 3600) })
-        pauseMenu.addItem(item("Until Tomorrow") { $0.model.pauseUntilTomorrow() })
-        pauseMenu.addItem(item("Until Resumed") { $0.model.pauseUntilResumed() })
-        pause.submenu = pauseMenu
-        menu.addItem(pause)
-        if model.isPaused {
-            add("Resume Tells") { $0.model.resume() }
-        }
-        let permissionsItem = item("Permissions…") { $0.model.showOnboarding() }
-        let permissionIcon = model.keyboardAvailability == .available ? "checkmark.circle" : "exclamationmark.triangle"
-        permissionsItem.image = NSImage(systemSymbolName: permissionIcon, accessibilityDescription: "Permissions")
-        menu.addItem(permissionsItem)
-        add("Export CSV for Gate…", enabled: model.canExport) { $0.chooseFolderAndExport() }
-        add("Delete All Data…") { $0.confirmAndDeleteAllData() }
-        menu.addItem(.separator())
-        let quit = item("Quit Tells") { _ in NSApplication.shared.terminate(nil) }
-        quit.keyEquivalent = "q"
-        menu.addItem(quit)
+    @objc private func handleStatusClick(_ sender: AnyObject?) {
+        togglePopover()
     }
 
-    /// The titles of the top-level items. A separator is "-". For tests.
-    var itemTitles: [String] { menu.items.map { $0.isSeparatorItem ? "-" : $0.title } }
-
-    func item(titled title: String) -> NSMenuItem? { menu.items.first { $0.title == title } }
-
-    private final class ActionItem: NSMenuItem {
-        var handler: (() -> Void)?
-        @objc func run() { handler?() }
-    }
-
-    private func item(_ title: String, enabled: Bool = true, action: ((MenuBarController) -> Void)?) -> NSMenuItem {
-        let item = ActionItem(title: title, action: action == nil ? nil : #selector(ActionItem.run), keyEquivalent: "")
-        item.target = item
-        item.isEnabled = enabled
-        item.handler = { [weak self] in
-            guard let self else { return }
-            action?(self)
+    func togglePopover() {
+        if popover.isShown {
+            closePopover()
+        } else {
+            openPopover()
         }
-        return item
     }
 
-    private func add(_ title: String, enabled: Bool = true, action: ((MenuBarController) -> Void)?) {
-        menu.addItem(item(title, enabled: enabled, action: action))
+    func openPopover() {
+        model.checkPermissionsNow()
+        let content = MenuBarPopoverView(
+            model: model,
+            controller: self
+        )
+        let hosting = NSHostingController(rootView: content)
+        let size = hosting.view.fittingSize
+        hosting.sizingOptions = []
+        popover.contentSize = size
+        popover.contentViewController = hosting
+        if let button = statusItem?.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    func closePopover() {
+        popover.performClose(nil)
+        scheduleHostingRelease()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        scheduleHostingRelease()
+    }
+
+    private func scheduleHostingRelease() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.popover.isShown else { return }
+            self.popover.contentViewController = nil
+        }
     }
 
     /// One confirmation, then `deleteAllData()`.
     // DEFAULT: D-073
-    private func confirmAndDeleteAllData() {
+    func confirmAndDeleteAllData() {
+        closePopover()
         let alert = NSAlert()
         alert.messageText = "Delete all data?"
         alert.informativeText = "Tells deletes all saved features, daily summaries and check-ins. This cannot be undone."
@@ -167,7 +141,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     /// Folder panel, then `exportGateCSV(to:)`, then one result alert.
     // DEFAULT: D-078
-    private func chooseFolderAndExport() {
+    func chooseFolderAndExport() {
+        closePopover()
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -181,6 +156,218 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             let alert = NSAlert()
             alert.messageText = await model.exportGateCSV(to: folder)
             _ = presentAlert(alert)
+        }
+    }
+}
+
+private struct MenuBarPopoverView: View {
+    let model: AppModel
+    unowned let controller: MenuBarController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            statusHeader
+
+            if let failure = model.startupFailure {
+                Text(failure)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            sproutCard
+
+            VStack(spacing: 8) {
+                Button {
+                    controller.closePopover()
+                    model.showCheckIn()
+                } label: {
+                    HStack {
+                        Image(systemName: "square.and.pencil")
+                            .frame(width: 18)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Daily Check-in").font(.subheadline.weight(.medium))
+                            Text("Rate energy, mood, and social (1-5)").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
+                .disabled(!model.canCheckIn)
+                .opacity(model.canCheckIn ? 1 : 0.5)
+
+                pauseControls
+            }
+
+            Divider()
+
+            footerRow
+        }
+        .padding(14)
+        .frame(width: 300)
+    }
+
+    @ViewBuilder
+    private var statusHeader: some View {
+        if model.isPaused {
+            HStack(spacing: 10) {
+                Image(systemName: "pause.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Recording paused").font(.subheadline.weight(.semibold))
+                    Text("Resume to keep tracking today").font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Resume") { model.resume() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            }
+            .padding(10)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+        } else if model.keyboardAvailability != .available {
+            Button {
+                controller.closePopover()
+                model.showOnboarding()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Turn on Input Monitoring").font(.subheadline.weight(.semibold))
+                        Text("Needed to measure typing rhythm").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.35)))
+        } else {
+            HStack(spacing: 8) {
+                Circle().fill(Color.green).frame(width: 8, height: 8)
+                Text("Recording").font(.subheadline.weight(.semibold))
+                Spacer()
+                if let summary = controller.trackedSummaryText {
+                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private var sproutCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(
+                get: { model.isCompanionVisible },
+                set: { model.isCompanionVisible = $0 }
+            )) {
+                HStack(spacing: 8) {
+                    Image(systemName: "leaf.fill")
+                        .foregroundStyle(.green)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Sprout on Desktop").font(.subheadline.weight(.medium))
+                        Text(model.isCompanionVisible
+                             ? "Click Sprout on screen for insights"
+                             : "Hidden from desktop")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .toggleStyle(.switch)
+
+            HStack {
+                Text("Size")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("Size", selection: Binding(
+                    get: { model.companionSize },
+                    set: { model.setCompanionSize($0) }
+                )) {
+                    ForEach(CompanionSize.allCases, id: \.self) { size in
+                        Text(size.title).tag(size)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 175)
+            }
+        }
+        .padding(10)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
+    }
+
+    private var pauseControls: some View {
+        HStack(spacing: 6) {
+            Label("Pause", systemImage: "pause.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("1 hr") { model.pause(for: 3600) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            Button("Today") { model.pauseUntilTomorrow() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            Button("Until resumed") { model.pauseUntilResumed() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
+    }
+
+    private var footerRow: some View {
+        HStack(spacing: 12) {
+            Button {
+                controller.closePopover()
+                model.showOnboarding()
+            } label: {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(model.keyboardAvailability == .available ? Color.green : Color.orange)
+                        .frame(width: 6, height: 6)
+                    Text("Permissions")
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+
+            Menu("Data") {
+                Button("Export CSV…") { controller.chooseFolderAndExport() }
+                    .disabled(!model.canExport)
+                Divider()
+                Button("Delete All Data…", role: .destructive) { controller.confirmAndDeleteAllData() }
+            }
+            .menuStyle(.borderlessButton)
+            .font(.caption)
+            .fixedSize()
+
+            Spacer()
+
+            Button("Quit") { NSApplication.shared.terminate(nil) }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 }
