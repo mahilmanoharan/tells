@@ -377,11 +377,9 @@ struct HapticWeekView: View {
             .font(.caption2)
             .foregroundStyle(.tertiary)
             if let line = model.selectedLine {
+                Divider().opacity(0.45)
                 Text(line)
                     .font(.caption.weight(.medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .glassEffect(.regular, in: Capsule())
             }
         }
     }

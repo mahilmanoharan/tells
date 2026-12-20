@@ -523,6 +523,7 @@ struct GhostRacerView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(tint)
+            .keyboardShortcut(.defaultAction)
         }
     }
 

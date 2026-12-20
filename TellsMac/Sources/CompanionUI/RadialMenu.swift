@@ -38,15 +38,15 @@ public enum RadialMenuLayout {
         case left, right, top, bottom
     }
 
-    /// Computes screen-safe orb offsets and outward label sides so neither icons nor labels leave `bounds`.
-    /// When Sprout moves near an edge or corner, items deflect inward like bubbles and separate cleanly.
+    /// Computes screen-safe orb offsets and outward label sides so neither icons nor labels leave `bounds`
+    /// or overlap each other. Near left/right edges, items fan into a smooth curved bow with even vertical spacing.
     public static func bubbleLayout(
         count: Int,
         companionCenter: CGPoint,
         bounds: CGRect?,
         radius: CGFloat = RadialMenuLayout.radius,
         orbSize: CGFloat = 34,
-        estimatedLabelWidth: CGFloat = 92
+        estimatedLabelWidth: CGFloat = 96
     ) -> (offsets: [CGPoint], labelSides: [LabelSide]) {
         guard count > 0 else { return ([], []) }
         let full = (0..<count).map { point(angle: Double($0) * 2 * .pi / Double(count), radius: radius) }
@@ -58,115 +58,92 @@ public enum RadialMenuLayout {
             return (full, sides)
         }
 
-        let safe = bounds.insetBy(dx: 10, dy: 10)
+        let safe = bounds.insetBy(dx: 12, dy: 12)
         let pad = orbSize / 2 + 6
         let fullFits = full.allSatisfy { offset in
             let side: LabelSide = abs(offset.x) <= 14 ? (offset.y >= 0 ? .top : .bottom) : (offset.x < 0 ? .left : .right)
             return itemRect(center: companionCenter, offset: offset, side: side, orbSize: orbSize, labelWidth: estimatedLabelWidth)
                 .containedIn(safe)
         }
-
-        var working: [CGPoint]
         if fullFits {
-            working = full
-        } else {
-            let toCenter = atan2(Double(safe.midX - companionCenter.x), Double(safe.midY - companionCenter.y))
-            if count == 1 {
-                working = [point(angle: toCenter, radius: radius)]
-            } else {
-                let step = Double.pi / Double(count - 1)
-                working = (0..<count).map { point(angle: toCenter - .pi / 2 + Double($0) * step, radius: radius) }
+            let sides: [LabelSide] = full.map { offset in
+                if abs(offset.x) <= 14 { return offset.y >= 0 ? .top : .bottom }
+                return offset.x < 0 ? .left : .right
             }
+            return (full, sides)
         }
 
-        // First clamp orbs away from screen edges so they bounce cleanly inward.
+        // Determine which edge(s) are closest so the whole menu deflects inward as one clean arc.
+        let distLeft = companionCenter.x - safe.minX
+        let distRight = safe.maxX - companionCenter.x
+        let distBottom = companionCenter.y - safe.minY
+        let distTop = safe.maxY - companionCenter.y
+        let minHoriz = min(distLeft, distRight)
+        let minVert = min(distBottom, distTop)
+
+        let bowRadius = max(radius, 132)
         let orbHalf = orbSize / 2
-        for index in working.indices {
-            working[index].x = min(max(working[index].x, safe.minX + orbHalf - companionCenter.x),
-                                   safe.maxX - orbHalf - companionCenter.x)
-            working[index].y = min(max(working[index].y, safe.minY + orbHalf - companionCenter.y),
-                                   safe.maxY - orbHalf - companionCenter.y)
-        }
 
-        // Gentle bubble repulsion passes keep deflected items separated.
-        let minDistance: CGFloat = 46
-        for _ in 0..<5 {
-            for i in 0..<working.count {
-                for j in (i + 1)..<working.count {
-                    let dx = working[j].x - working[i].x
-                    let dy = working[j].y - working[i].y
-                    let dist = hypot(dx, dy)
-                    if dist > 0.01 && dist < minDistance {
-                        let push = (minDistance - dist) / 2
-                        let nx = dx / dist, ny = dy / dist
-                        working[i].x -= nx * push
-                        working[i].y -= ny * push
-                        working[j].x += nx * push
-                        working[j].y += ny * push
-                    }
-                }
-            }
-            for index in working.indices {
-                working[index].x = min(max(working[index].x, safe.minX + orbHalf - companionCenter.x),
-                                       safe.maxX - orbHalf - companionCenter.x)
-                working[index].y = min(max(working[index].y, safe.minY + orbHalf - companionCenter.y),
-                                       safe.maxY - orbHalf - companionCenter.y)
-            }
-        }
+        if minHoriz <= minVert {
+            // Left or right edge: smooth curved bow with even vertical separation (no overlapping pills).
+            let side: LabelSide = distRight < distLeft ? .left : .right
+            let xSign: CGFloat = side == .left ? -1 : 1
+            let spacing: CGFloat = max(40, orbSize + 6)
+            let halfSpan = spacing * CGFloat(count - 1) / 2
 
-        // Pick the side for each label and clamp its full box inside `safe`.
-        var sides: [LabelSide] = []
-        for index in working.indices {
-            let offset = working[index]
-            let x = companionCenter.x + offset.x
-            let y = companionCenter.y + offset.y
-            var side: LabelSide
-            if abs(offset.x) <= 14 {
-                let halfLabel = estimatedLabelWidth / 2
-                if x - halfLabel < safe.minX {
-                    side = .right
-                } else if x + halfLabel > safe.maxX {
-                    side = .left
+            // Shift the bow's vertical center inward so top and bottom items stay inside `safe`.
+            let desiredMinY = companionCenter.y - halfSpan - orbHalf
+            let desiredMaxY = companionCenter.y + halfSpan + orbHalf
+            var yShift: CGFloat = 0
+            if desiredMinY < safe.minY { yShift = safe.minY - desiredMinY }
+            if desiredMaxY + yShift > safe.maxY { yShift -= (desiredMaxY + yShift - safe.maxY) }
+
+            var working: [CGPoint] = []
+            for index in 0..<count {
+                let y = halfSpan - CGFloat(index) * spacing + yShift
+                let relativeY = y - yShift
+                let rawX = max(56, sqrt(max(0, bowRadius * bowRadius - relativeY * relativeY)))
+                var x = xSign * rawX
+                if side == .left {
+                    x = max(x, safe.minX + pad + estimatedLabelWidth - companionCenter.x)
+                    x = min(x, safe.maxX - orbHalf - companionCenter.x)
                 } else {
-                    side = offset.y >= 0 ? .top : .bottom
+                    x = min(x, safe.maxX - pad - estimatedLabelWidth - companionCenter.x)
+                    x = max(x, safe.minX + orbHalf - companionCenter.x)
                 }
-            } else {
-                let wantsLeft = offset.x < 0
-                if wantsLeft && (x - pad - estimatedLabelWidth < safe.minX) {
-                    side = .right
-                } else if !wantsLeft && (x + pad + estimatedLabelWidth > safe.maxX) {
-                    side = .left
-                } else {
-                    side = wantsLeft ? .left : .right
-                }
+                working.append(CGPoint(x: x, y: y))
             }
+            return (working, Array(repeating: side, count: count))
+        } else {
+            // Top or bottom edge: horizontal bow pointing inward into the screen.
+            let isTop = distTop < distBottom
+            let ySign: CGFloat = isTop ? -1 : 1
+            let step = Double.pi * 0.78 / Double(max(1, count - 1))
+            let startAngle = -Double.pi * 0.39
+            let baseSide: LabelSide = isTop ? .bottom : .top
 
-            // Final hard clamp so neither the orb nor its pill label can escape `safe`.
-            switch side {
-            case .left:
-                working[index].x = min(max(offset.x, safe.minX + pad + estimatedLabelWidth - companionCenter.x),
-                                       safe.maxX - orbHalf - companionCenter.x)
-                working[index].y = min(max(offset.y, safe.minY + orbHalf - companionCenter.y),
-                                       safe.maxY - orbHalf - companionCenter.y)
-            case .right:
-                working[index].x = min(max(offset.x, safe.minX + orbHalf - companionCenter.x),
-                                       safe.maxX - pad - estimatedLabelWidth - companionCenter.x)
-                working[index].y = min(max(offset.y, safe.minY + orbHalf - companionCenter.y),
-                                       safe.maxY - orbHalf - companionCenter.y)
-            case .top:
-                working[index].x = min(max(offset.x, safe.minX + estimatedLabelWidth / 2 - companionCenter.x),
-                                       safe.maxX - estimatedLabelWidth / 2 - companionCenter.x)
-                working[index].y = min(max(offset.y, safe.minY + orbHalf - companionCenter.y),
-                                       safe.maxY - 40 - companionCenter.y)
-            case .bottom:
-                working[index].x = min(max(offset.x, safe.minX + estimatedLabelWidth / 2 - companionCenter.x),
-                                       safe.maxX - estimatedLabelWidth / 2 - companionCenter.x)
-                working[index].y = min(max(offset.y, safe.minY + 40 - companionCenter.y),
-                                       safe.maxY - orbHalf - companionCenter.y)
+            var working: [CGPoint] = []
+            var sides: [LabelSide] = []
+            for index in 0..<count {
+                let angle = startAngle + Double(index) * step
+                var x = bowRadius * CGFloat(sin(angle))
+                var y = ySign * max(52, bowRadius * CGFloat(cos(angle)))
+                let side: LabelSide = index == 0 ? .left : (index == count - 1 ? .right : baseSide)
+                if side == .left {
+                    x = max(x, safe.minX + pad + estimatedLabelWidth - companionCenter.x)
+                } else if side == .right {
+                    x = min(x, safe.maxX - pad - estimatedLabelWidth - companionCenter.x)
+                } else {
+                    x = min(max(x, safe.minX + estimatedLabelWidth / 2 - companionCenter.x),
+                            safe.maxX - estimatedLabelWidth / 2 - companionCenter.x)
+                }
+                y = min(max(y, safe.minY + (side == .bottom ? 40 : orbHalf) - companionCenter.y),
+                        safe.maxY - (side == .top ? 40 : orbHalf) - companionCenter.y)
+                working.append(CGPoint(x: x, y: y))
+                sides.append(side)
             }
-            sides.append(side)
+            return (working, sides)
         }
-        return (working, sides)
     }
 
     private static func itemRect(center: CGPoint, offset: CGPoint, side: LabelSide, orbSize: CGFloat, labelWidth: CGFloat) -> CGRect {

@@ -253,15 +253,20 @@ struct RadialMenuControllerTests {
         let rightEdge = CGPoint(x: 1170, y: 400)
         let layout = RadialMenuLayout.bubbleLayout(count: 7, companionCenter: rightEdge, bounds: bounds, radius: 92)
         #expect(layout.offsets.count == 7 && layout.labelSides.count == 7)
-        #expect(layout.labelSides.allSatisfy { $0 != .right })
+        #expect(layout.labelSides.allSatisfy { $0 == .left })
         for (offset, side) in zip(layout.offsets, layout.labelSides) {
             let x = rightEdge.x + offset.x
             let y = rightEdge.y + offset.y
-            #expect(x >= bounds.minX + 10 && x <= bounds.maxX - 10)
-            #expect(y >= bounds.minY + 10 && y <= bounds.maxY - 10)
+            #expect(x >= bounds.minX + 12 && x <= bounds.maxX - 12)
+            #expect(y >= bounds.minY + 12 && y <= bounds.maxY - 12)
             if side == .left {
-                #expect(x - 23 - 92 >= bounds.minX + 9.9)
+                #expect(x - 23 - 96 >= bounds.minX + 11.9)
             }
+        }
+        // Adjacent items along the vertical bow never overlap each other or their pills.
+        let sortedY = layout.offsets.map(\.y).sorted()
+        for index in 1..<sortedY.count {
+            #expect(sortedY[index] - sortedY[index - 1] >= 39.9)
         }
     }
 

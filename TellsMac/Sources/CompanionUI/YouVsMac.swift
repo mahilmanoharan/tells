@@ -301,17 +301,10 @@ struct YouVsMacView: View {
             }
             content
             Spacer(minLength: 0)
-            HStack {
-                Image(systemName: "trophy.fill")
-                    .font(.caption2)
-                    .foregroundStyle(tint)
-                Text(model.score.text)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .glassEffect(.regular, in: Capsule())
+            Divider().opacity(0.45)
+            Text(model.score.text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -44,7 +44,7 @@ struct TellsAmbientBackground: View {
     }
 }
 
-/// Rounded neutral Liquid Glass card container used across Check-in and Insight experiences.
+/// Open section container used across Check-in and Insight experiences without boxy borders.
 struct TellsGlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 14
     var padding: CGFloat = 14
@@ -52,8 +52,7 @@ struct TellsGlassCardModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(padding)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .padding(.vertical, max(2, padding - 8))
     }
 }
 
@@ -84,23 +83,20 @@ struct TellsExperienceHeader: View {
     }
 }
 
-/// Compact neutral pill banner shown when `MockModelProvider` is active.
+/// Quiet inline note shown when `MockModelProvider` is active.
 struct TellsPracticeBadge: View {
     let text: String
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "sparkles")
-                .font(.caption2.weight(.semibold))
+                .font(.caption2)
                 .foregroundStyle(.secondary)
             Text(text)
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .glassEffect(.regular, in: Capsule())
     }
 }
 

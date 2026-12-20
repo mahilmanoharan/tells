@@ -77,26 +77,32 @@ public struct CheckInView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             if showsHeaderAndBackground {
                 TellsExperienceHeader(
                     glyph: "leaf.circle.fill",
                     title: CheckInText.title,
-                    subtitle: "Quick daily pulse · skip anything you like",
+                    subtitle: "",
                     tint: .primary
                 )
             }
 
             Text(CheckInText.intro)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            VStack(spacing: 10) {
-                ForEach(CheckInItem.allCases, id: \.self) { item in
-                    itemCard(item)
+            VStack(spacing: 14) {
+                ForEach(Array(CheckInItem.allCases.enumerated()), id: \.element) { index, item in
+                    itemRow(item)
+                    if index < CheckInItem.allCases.count - 1 {
+                        Divider().opacity(0.45)
+                    }
                 }
             }
+            .padding(.top, 2)
+
+            Spacer(minLength: 2)
 
             HStack(spacing: 10) {
                 if model.isSaved {
@@ -133,15 +139,12 @@ public struct CheckInView: View {
         }
     }
 
-    private func itemCard(_ item: CheckInItem) -> some View {
+    private func itemRow(_ item: CheckInItem) -> some View {
         let score = model.scores[item]
         let anchors = scaleAnchors(for: item)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(CheckInText.label(item))
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-            }
+        return VStack(alignment: .leading, spacing: 7) {
+            Text(CheckInText.label(item))
+                .font(.subheadline.weight(.semibold))
 
             TellsScalePicker(
                 selected: score,
@@ -159,7 +162,6 @@ public struct CheckInView: View {
             .font(.caption2)
             .foregroundStyle(.tertiary)
         }
-        .tellsGlassCard(cornerRadius: 14, padding: 12)
     }
 
     private func scaleAnchors(for item: CheckInItem) -> (low: String, high: String) {

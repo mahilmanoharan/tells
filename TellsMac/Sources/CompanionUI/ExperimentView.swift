@@ -191,8 +191,8 @@ struct ExperimentView: View {
             .tellsGlassCard(padding: 10)
 
             Text(ExperimentText.intro).font(.caption).foregroundStyle(.secondary)
-            VStack(spacing: 6) {
-                ForEach(ExperimentChange.allCases) { change in
+            VStack(spacing: 0) {
+                ForEach(Array(ExperimentChange.allCases.enumerated()), id: \.element.id) { index, change in
                     let isSelected = model.selected == change
                     Button { model.choose(change) } label: {
                         HStack(spacing: 10) {
@@ -202,24 +202,17 @@ struct ExperimentView: View {
                                 .font(.subheadline.weight(isSelected ? .semibold : .regular))
                             Spacer()
                         }
-                        .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isSelected ? tint.opacity(0.16) : Color.primary.opacity(0.04))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(isSelected ? tint.opacity(0.6) : Color.primary.opacity(0.08), lineWidth: 1)
-                        )
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(change.title)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    if index < ExperimentChange.allCases.count - 1 {
+                        Divider().opacity(0.45)
+                    }
                 }
             }
-            .tellsGlassCard(padding: 10)
 
             if model.selected != nil, labeled < ExperimentRules.minimumLabeledDays {
                 Text(ExperimentText.weakWeekBefore(have: labeled)).font(.caption).foregroundStyle(.secondary)
