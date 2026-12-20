@@ -372,20 +372,42 @@ struct WhatIfView: View {
 
     var body: some View {
         let tint = TellsExperienceTheme.accent(for: "whatIf")
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             TellsExperienceHeader(
-                glyph: "slider.horizontal.3",
+                glyph: "",
                 title: WhatIfText.name,
                 subtitle: TellsExperienceTheme.subtitle(for: "whatIf"),
                 tint: tint
             )
-            if model.isPractice {
-                TellsPracticeBadge(text: WhatIfText.practiceBanner)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+
+            VStack(alignment: .leading, spacing: 12) {
+                if model.isPractice {
+                    TellsPracticeBadge(text: WhatIfText.practiceBanner)
+                }
+                content
             }
-            content
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+
             Spacer(minLength: 0)
+
+            if case .ready = model.phase {
+                Divider()
+                HStack(spacing: 8) {
+                    Text(WhatIfText.disclaimer).font(.system(size: 10)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(WhatIfText.reset) { model.reset() }
+                        .buttonStyle(.bordered)
+                    Button(WhatIfText.testIt) { model.testIt() }
+                        .buttonStyle(.borderedProminent)
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+            }
         }
-        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { TellsAmbientBackground(tint: tint) }
     }
@@ -395,39 +417,35 @@ struct WhatIfView: View {
         case .loading:
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(WhatIfText.unreadable).tellsGlassCard()
+            Text(WhatIfText.unreadable).font(.system(size: 12)).foregroundStyle(.secondary)
         case .checkIn:
             if let checkInModel = model.checkInModel {
                 ScrollView {
                     CheckInView(model: checkInModel, showsHeaderAndBackground: false)
                         .frame(maxWidth: .infinity)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         case .unusedModel:
-            Text(WhatIfText.unusedModel).font(.subheadline).tellsGlassCard()
+            Text(WhatIfText.unusedModel).font(.system(size: 12)).foregroundStyle(.secondary)
         case .noRange:
-            Text(WhatIfText.noRange).font(.subheadline).tellsGlassCard()
+            Text(WhatIfText.noRange).font(.system(size: 12)).foregroundStyle(.secondary)
         case .notEnoughDays(let have):
             Text(WhatIfText.notEnoughDays(have: have, need: WhatIfLoader.minimumDays))
-                .font(.subheadline)
-                .tellsGlassCard()
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
         case .noPrediction(let windows):
-            VStack(alignment: .leading, spacing: 6) {
-                Text(WhatIfText.notEnoughToday).font(.headline)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(WhatIfText.notEnoughToday).font(.system(size: 13, weight: .semibold))
                 Text(WhatIfText.windowsProgress(have: windows, need: DataThreshold.minimumWindowsToday))
-                    .font(.caption)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .tellsGlassCard()
         case .ready:
             readyView
         }
     }
 
     @ViewBuilder private var readyView: some View {
-        let tint = TellsExperienceTheme.accent(for: "whatIf")
         if let kind = model.selected, let range = model.range {
             VStack(alignment: .leading, spacing: 10) {
                 if model.sliders.count > 1 {
@@ -437,37 +455,21 @@ struct WhatIfView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(kind.title).font(.subheadline.weight(.semibold))
+                        TellsSectionLabel(kind.title)
                         Spacer()
                         Text(kind.label(model.value))
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(tint)
-                            .monospacedDigit()
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     }
                     Slider(value: Binding(get: { model.value }, set: { model.setValue($0) }), in: range)
-                        .tint(tint)
                         .accessibilityLabel(kind.title)
                 }
-                .tellsGlassCard(padding: 12)
-
+                Divider()
                 chart(kind: kind)
-                    .tellsGlassCard(padding: 10)
-
                 if let text = model.summaryText {
-                    Text(text).font(.caption)
+                    Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 8) {
-                    Button(WhatIfText.reset) { model.reset() }
-                        .buttonStyle(.bordered)
-                    Button(WhatIfText.testIt) { model.testIt() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(tint)
-                    Spacer()
-                }
-                .controlSize(.small)
-                Text(WhatIfText.disclaimer).font(.caption2).foregroundStyle(.secondary)
             }
         }
     }

@@ -412,22 +412,65 @@ struct GhostRacerView: View {
 
     var body: some View {
         let tint = TellsExperienceTheme.accent(for: "ghostRacer")
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             TellsExperienceHeader(
-                glyph: "keyboard",
+                glyph: "",
                 title: GhostRacerText.name,
                 subtitle: TellsExperienceTheme.subtitle(for: "ghostRacer"),
                 tint: tint
             )
-            if model.isPractice {
-                TellsPracticeBadge(text: GhostRacerText.practiceBanner)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+
+            VStack(alignment: .leading, spacing: 12) {
+                if model.isPractice {
+                    TellsPracticeBadge(text: GhostRacerText.practiceBanner)
+                }
+                content
             }
-            content
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+
             Spacer(minLength: 0)
+
+            Divider()
+            footerBar
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
         }
-        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { TellsAmbientBackground(tint: tint) }
+    }
+
+    @ViewBuilder private var footerBar: some View {
+        if case .finished(let result) = model.round {
+            HStack(spacing: 12) {
+                Text(GhostRacerText.yourTime(result.yourSeconds))
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                if let ghost = result.ghostSeconds {
+                    Divider().frame(height: 14)
+                    Text(GhostRacerText.ghostTime(ghost))
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(GhostRacerText.again) {
+                    model.again()
+                    fieldText = ""
+                    fieldFocused = true
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+                .keyboardShortcut(.defaultAction)
+            }
+        } else {
+            HStack {
+                Text(model.round == .idle ? "Timer starts on your first key." : "Typing...")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -435,7 +478,7 @@ struct GhostRacerView: View {
         case .loading:
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(GhostRacerText.unreadable).tellsGlassCard()
+            Text(GhostRacerText.unreadable).font(.system(size: 12)).foregroundStyle(.secondary)
         case .loaded(let outcome):
             loadedView(outcome)
         }
@@ -446,11 +489,11 @@ struct GhostRacerView: View {
             switch outcome {
             case .ghost:
                 Text(GhostRacerText.intro(target: model.target))
-                    .font(.subheadline)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             case .notEnough(let have, let need, let unit):
                 Text(GhostRacerText.notEnoughForGhost(have: have, need: need, unit: unit))
-                    .font(.subheadline)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
             raceView
@@ -458,7 +501,6 @@ struct GhostRacerView: View {
     }
 
     @ViewBuilder private var raceView: some View {
-        let tint = TellsExperienceTheme.accent(for: "ghostRacer")
         if model.round == .idle || model.round == .racing {
             Group {
                 if model.round == .racing, model.rhythm != nil {
@@ -469,58 +511,30 @@ struct GhostRacerView: View {
                     sentenceCanvas(ghostPosition: nil)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .tellsGlassCard(padding: 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+            .overlay(alignment: .top) { Divider() }
+            .overlay(alignment: .bottom) { Divider() }
 
             // Keep one persistent TextField identity across `.idle` -> `.racing` so focus never drops on key 1.
             typingField
-
-            Text(model.round == .idle ? "The timer starts automatically with your first key." : " ")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
         } else if case .countdown(let remaining) = model.round {
             sentenceCanvas(ghostPosition: nil)
-                .frame(maxWidth: .infinity)
-                .tellsGlassCard(padding: 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
             HStack {
                 Spacer()
                 Text("\(remaining)")
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
-                    .foregroundStyle(tint)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 8)
-                    .glassEffect(.regular, in: Capsule())
+                    .font(.system(size: 36, weight: .bold, design: .monospaced))
                     .accessibilityLabel("Starting in \(remaining)")
                 Spacer()
             }
-        } else if case .finished(let result) = model.round {
+        } else if case .finished = model.round {
             sentenceCanvas(ghostPosition: nil)
-                .frame(maxWidth: .infinity)
-                .tellsGlassCard(padding: 14)
-            HStack(spacing: 12) {
-                VStack(spacing: 2) {
-                    Text(GhostRacerText.yourTime(result.yourSeconds)).font(.headline)
-                }
-                .frame(maxWidth: .infinity)
-                .tellsGlassCard(padding: 10)
-                if let ghost = result.ghostSeconds {
-                    VStack(spacing: 2) {
-                        Text(GhostRacerText.ghostTime(ghost)).font(.headline)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .tellsGlassCard(padding: 10)
-                }
-            }
-            Button {
-                model.again()
-                fieldText = ""
-                fieldFocused = true
-            } label: {
-                Label(GhostRacerText.again, systemImage: "arrow.counterclockwise")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(tint)
-            .keyboardShortcut(.defaultAction)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+                .overlay(alignment: .top) { Divider() }
+                .overlay(alignment: .bottom) { Divider() }
         }
     }
 

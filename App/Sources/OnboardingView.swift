@@ -10,21 +10,87 @@ struct OnboardingView: View {
     private var primaryRow: PermissionRow? { model.permissionRows.first }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             if let row = primaryRow {
-                heroSection(row)
-                statusPill(row)
-                actionSection(row)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headline(for: row.status))
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(row.sentence)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("STATUS")
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(0.6)
+                            .foregroundStyle(.secondary)
+                        HStack {
+                            Text(statusMessage(for: row.status))
+                                .font(.system(size: 13, weight: .medium))
+                            Spacer()
+                            if row.status != .granted {
+                                Button("Check") { model.checkPermissionsNow() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    Text(PermissionInfo.sharedSentence)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+
+                Divider()
+
+                HStack(spacing: 8) {
+                    if row.status != .granted {
+                        Button("Already switched on?") {
+                            showTroubleshooting = true
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .popover(isPresented: $showTroubleshooting, arrowEdge: .bottom) {
+                            troubleshootingPopover
+                        }
+                    }
+                    Spacer()
+                    if let buttonTitle = row.buttonTitle {
+                        Button(buttonTitle) { model.performAction(for: row.kind) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.regular)
+                        Button("Done", action: onContinue)
+                            .controlSize(.regular)
+                            .keyboardShortcut(.defaultAction)
+                            .accessibilityIdentifier("tells.onboarding.continue")
+                    } else {
+                        Button("Done", action: onContinue)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.regular)
+                            .keyboardShortcut(.defaultAction)
+                            .accessibilityIdentifier("tells.onboarding.continue")
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
             }
-
-            Divider()
-
-            Text(PermissionInfo.sharedSentence)
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
-        .padding(22)
-        .frame(width: 400)
+        .frame(width: 420)
+        .background(Color(nsColor: .windowBackgroundColor))
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1.5))
@@ -34,89 +100,12 @@ struct OnboardingView: View {
         }
     }
 
-    private func heroSection(_ row: PermissionRow) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(statusColor(for: row.status).opacity(0.14))
-                    .frame(width: 44, height: 44)
-                Image(systemName: row.status == .granted ? "checkmark.shield.fill" : "keyboard.badge.ellipsis")
-                    .font(.title2)
-                    .foregroundStyle(statusColor(for: row.status))
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(headline(for: row.status))
-                    .font(.title3.bold())
-                Text(row.sentence)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func statusPill(_ row: PermissionRow) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: row.symbolName)
-                .foregroundStyle(statusColor(for: row.status))
-            Text(statusMessage(for: row.status))
-                .font(.subheadline.weight(.medium))
-            Spacer()
-            if row.status != .granted {
-                Button("Check") { model.checkPermissionsNow() }
-                    .buttonStyle(.borderless)
-                    .font(.caption.weight(.semibold))
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(statusColor(for: row.status).opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    @ViewBuilder
-    private func actionSection(_ row: PermissionRow) -> some View {
-        if let buttonTitle = row.buttonTitle {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Button(buttonTitle) { model.performAction(for: row.kind) }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-
-                    Spacer()
-
-                    Button("Done", action: onContinue)
-                        .keyboardShortcut(.defaultAction)
-                        .accessibilityIdentifier("tells.onboarding.continue")
-                }
-
-                Button("Already switched on in System Settings?") {
-                    showTroubleshooting = true
-                }
-                .buttonStyle(.link)
-                .font(.caption)
-                .popover(isPresented: $showTroubleshooting, arrowEdge: .bottom) {
-                    troubleshootingPopover
-                }
-            }
-        } else {
-            HStack {
-                Spacer()
-                Button("Done", action: onContinue)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("tells.onboarding.continue")
-            }
-        }
-    }
-
     private var troubleshootingPopover: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Refresh stale permission")
-                .font(.subheadline.bold())
+                .font(.system(size: 12, weight: .semibold))
             Text("1. Open Input Monitoring in System Settings.\n2. Select Tells and click - to remove the older entry.\n3. Click Reveal App below and add this copy with +.")
-                .font(.caption)
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -144,14 +133,6 @@ struct OnboardingView: View {
         case .granted: "Typing rhythm is recording"
         case .denied: "Permission needed in System Settings"
         case .notAsked: "Waiting for permission"
-        }
-    }
-
-    private func statusColor(for status: PermissionStatus) -> Color {
-        switch status {
-        case .granted: .green
-        case .denied: .orange
-        case .notAsked: .blue
         }
     }
 }

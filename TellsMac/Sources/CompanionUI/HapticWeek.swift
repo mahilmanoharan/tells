@@ -306,20 +306,36 @@ struct HapticWeekView: View {
 
     var body: some View {
         let tint = TellsExperienceTheme.accent(for: "hapticWeek")
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             TellsExperienceHeader(
-                glyph: "hand.point.up.left",
+                glyph: "",
                 title: HapticWeekText.name,
                 subtitle: TellsExperienceTheme.subtitle(for: "hapticWeek"),
                 tint: tint
             )
-            if model.isPractice {
-                TellsPracticeBadge(text: HapticWeekText.practiceBanner)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+
+            VStack(alignment: .leading, spacing: 12) {
+                if model.isPractice {
+                    TellsPracticeBadge(text: HapticWeekText.practiceBanner)
+                }
+                content
             }
-            content
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+
             Spacer(minLength: 0)
+
+            if let line = model.selectedLine {
+                Divider()
+                Text(line)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+            }
         }
-        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { TellsAmbientBackground(tint: tint) }
     }
@@ -329,7 +345,7 @@ struct HapticWeekView: View {
         case .loading:
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(HapticWeekText.unreadable).tellsGlassCard()
+            Text(HapticWeekText.unreadable).font(.system(size: 12)).foregroundStyle(.secondary)
         case .loaded(let content):
             loadedView(content)
         }
@@ -338,49 +354,41 @@ struct HapticWeekView: View {
     @ViewBuilder private func loadedView(_ content: HapticWeekContent) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(HapticWeekText.explanation)
-                .font(.subheadline)
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-            Text("Hover or click any day to feel a gentle trackpad bump on lower-score days.")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
             switch content.status {
             case .ready:
                 if let mean = content.mean {
                     Text(HapticWeekText.average(mean))
-                        .font(.caption.weight(.medium))
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             case .notEnoughWeek(let have):
                 Text(HapticWeekText.notEnoughWeek(have: have, need: HapticWeekRules.minimumWeekDays))
-                    .font(.caption)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             case .notEnoughMonth(let have):
                 Text(HapticWeekText.notEnoughMonth(have: have, need: HapticWeekRules.minimumAverageDays))
-                    .font(.caption)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             if !model.hasTrackpad {
-                Text(HapticWeekText.noTrackpad).font(.caption).foregroundStyle(.secondary)
+                Text(HapticWeekText.noTrackpad).font(.system(size: 11)).foregroundStyle(.secondary)
             }
+            Divider()
             strip(content)
-                .tellsGlassCard(padding: 12)
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 HStack(spacing: 4) {
-                    Capsule().fill(Color.primary.opacity(0.75)).frame(width: 14, height: 4)
-                    Text("1+ pt below average (1 bump)")
+                    Capsule().fill(Color.primary.opacity(0.75)).frame(width: 14, height: 3)
+                    Text("1+ pt below avg (1 bump)")
                 }
                 HStack(spacing: 4) {
-                    Capsule().fill(Color.primary).frame(width: 14, height: 8)
+                    Capsule().fill(Color.primary).frame(width: 14, height: 7)
                     Text("Lowest day (2 bumps)")
                 }
             }
-            .font(.caption2)
+            .font(.system(size: 10))
             .foregroundStyle(.tertiary)
-            if let line = model.selectedLine {
-                Divider().opacity(0.45)
-                Text(line)
-                    .font(.caption.weight(.medium))
-            }
         }
     }
 

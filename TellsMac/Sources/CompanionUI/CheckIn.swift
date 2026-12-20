@@ -77,60 +77,63 @@ public struct CheckInView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             if showsHeaderAndBackground {
                 TellsExperienceHeader(
-                    glyph: "leaf.circle.fill",
+                    glyph: "",
                     title: CheckInText.title,
                     subtitle: "",
                     tint: .primary
                 )
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
             }
 
-            Text(CheckInText.intro)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 14) {
+                Text(CheckInText.intro)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            VStack(spacing: 14) {
-                ForEach(Array(CheckInItem.allCases.enumerated()), id: \.element) { index, item in
-                    itemRow(item)
-                    if index < CheckInItem.allCases.count - 1 {
-                        Divider().opacity(0.45)
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(CheckInItem.allCases.enumerated()), id: \.element) { index, item in
+                        itemRow(item)
+                        if index < CheckInItem.allCases.count - 1 {
+                            Divider()
+                        }
                     }
                 }
             }
-            .padding(.top, 2)
+            .padding(.horizontal, showsHeaderAndBackground ? 20 : 2)
+            .padding(.vertical, 14)
 
-            Spacer(minLength: 2)
+            Spacer(minLength: 0)
+
+            Divider()
 
             HStack(spacing: 10) {
                 if model.isSaved {
-                    Label(CheckInText.saved, systemImage: "checkmark.circle.fill")
-                        .font(.caption.weight(.medium))
+                    Text(CheckInText.saved)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 } else if model.saveFailed {
-                    Label(CheckInText.failed, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption.weight(.medium))
+                    Text(CheckInText.failed)
+                        .font(.system(size: 11))
                         .foregroundStyle(.primary)
                 }
                 Spacer()
-                Button {
+                Button(CheckInText.save) {
                     Task { await model.save() }
-                } label: {
-                    Text(CheckInText.save)
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.primary)
+                .controlSize(.regular)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!model.canSave)
                 .accessibilityIdentifier("tells.checkin.save")
             }
+            .padding(.horizontal, showsHeaderAndBackground ? 20 : 2)
+            .padding(.vertical, 10)
         }
-        .padding(showsHeaderAndBackground ? 18 : 4)
         .frame(width: showsHeaderAndBackground ? 400 : nil)
         .background {
             if showsHeaderAndBackground {
@@ -142,9 +145,8 @@ public struct CheckInView: View {
     private func itemRow(_ item: CheckInItem) -> some View {
         let score = model.scores[item]
         let anchors = scaleAnchors(for: item)
-        return VStack(alignment: .leading, spacing: 7) {
-            Text(CheckInText.label(item))
-                .font(.subheadline.weight(.semibold))
+        return VStack(alignment: .leading, spacing: 6) {
+            TellsSectionLabel(CheckInText.label(item))
 
             TellsScalePicker(
                 selected: score,
@@ -159,7 +161,7 @@ public struct CheckInView: View {
                 Spacer()
                 Text(anchors.high)
             }
-            .font(.caption2)
+            .font(.system(size: 10))
             .foregroundStyle(.tertiary)
         }
     }

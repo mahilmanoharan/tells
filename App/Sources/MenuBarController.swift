@@ -165,131 +165,126 @@ private struct MenuBarPopoverView: View {
     unowned let controller: MenuBarController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             statusHeader
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
 
             if let failure = model.startupFailure {
+                Divider()
                 Text(failure)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-            }
-
-            sproutCard
-
-            VStack(spacing: 8) {
-                Button {
-                    controller.closePopover()
-                    model.showCheckIn()
-                } label: {
-                    HStack {
-                        Image(systemName: "square.and.pencil")
-                            .frame(width: 18)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Daily Check-in").font(.subheadline.weight(.medium))
-                            Text("Rate energy, mood, and social (1-5)").font(.caption2).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 10)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
-                .disabled(!model.canCheckIn)
-                .opacity(model.canCheckIn ? 1 : 0.5)
-
-                pauseControls
             }
 
             Divider()
 
+            sproutSection
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+
+            Divider()
+
+            Button {
+                controller.closePopover()
+                model.showCheckIn()
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Daily Check-in").font(.system(size: 12, weight: .medium))
+                        Text("Rate energy, mood, and social (1-5)").font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!model.canCheckIn)
+            .opacity(model.canCheckIn ? 1 : 0.45)
+
+            Divider()
+
+            pauseControls
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+
+            Divider()
+
             footerRow
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
         }
-        .padding(14)
-        .frame(width: 300)
+        .frame(width: 292)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     @ViewBuilder
     private var statusHeader: some View {
         if model.isPaused {
-            HStack(spacing: 10) {
-                Image(systemName: "pause.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(.orange)
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Recording paused").font(.subheadline.weight(.semibold))
-                    Text("Resume to keep tracking today").font(.caption2).foregroundStyle(.secondary)
+                    Text("Recording paused").font(.system(size: 12, weight: .semibold))
+                    Text("Resume to keep tracking today").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Resume") { model.resume() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
             }
-            .padding(10)
-            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
         } else if model.keyboardAvailability != .available {
             Button {
                 controller.closePopover()
                 model.showOnboarding()
             } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.title3)
-                        .foregroundStyle(.orange)
+                HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Turn on Input Monitoring").font(.subheadline.weight(.semibold))
-                        Text("Needed to measure typing rhythm").font(.caption2).foregroundStyle(.secondary)
+                        Text("Turn on Input Monitoring").font(.system(size: 12, weight: .semibold))
+                        Text("Needed to measure typing rhythm").font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
                 }
-                .padding(10)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.35)))
         } else {
             HStack(spacing: 8) {
-                Circle().fill(Color.green).frame(width: 8, height: 8)
-                Text("Recording").font(.subheadline.weight(.semibold))
+                Text("Recording").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 if let summary = controller.trackedSummaryText {
-                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                    Text(summary).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
         }
     }
 
-    private var sproutCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private var sproutSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(
                 get: { model.isCompanionVisible },
                 set: { model.isCompanionVisible = $0 }
             )) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Sprout on Desktop").font(.subheadline.weight(.medium))
+                    Text("Sprout on Desktop").font(.system(size: 12, weight: .medium))
                     Text(model.isCompanionVisible
                          ? "Click Sprout on screen for insights"
                          : "Hidden from desktop")
-                        .font(.caption2)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
             }
             .toggleStyle(.switch)
+            .controlSize(.small)
 
             HStack {
-                Text("Size")
-                    .font(.caption)
+                Text("SIZE")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.5)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Picker("Size", selection: Binding(
@@ -302,18 +297,17 @@ private struct MenuBarPopoverView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
+                .controlSize(.small)
                 .frame(width: 175)
             }
         }
-        .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
     }
 
     private var pauseControls: some View {
         HStack(spacing: 6) {
-            Label("Pause", systemImage: "pause.circle")
-                .font(.caption)
+            Text("PAUSE")
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(0.5)
                 .foregroundStyle(.secondary)
             Spacer()
             Button("1 hr") { model.pause(for: 3600) }
@@ -326,10 +320,6 @@ private struct MenuBarPopoverView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
     }
 
     private var footerRow: some View {
@@ -339,7 +329,7 @@ private struct MenuBarPopoverView: View {
                 model.showOnboarding()
             } label: {
                 Text("Permissions")
-                    .font(.caption)
+                    .font(.system(size: 11))
             }
             .buttonStyle(.plain)
 
@@ -350,14 +340,14 @@ private struct MenuBarPopoverView: View {
                 Button("Delete All Data…", role: .destructive) { controller.confirmAndDeleteAllData() }
             }
             .menuStyle(.borderlessButton)
-            .font(.caption)
+            .font(.system(size: 11))
             .fixedSize()
 
             Spacer()
 
             Button("Quit") { NSApplication.shared.terminate(nil) }
                 .buttonStyle(.plain)
-                .font(.caption)
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }
     }

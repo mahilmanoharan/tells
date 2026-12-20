@@ -112,22 +112,83 @@ struct ExperimentView: View {
 
     var body: some View {
         let tint = TellsExperienceTheme.accent(for: "experiment")
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             TellsExperienceHeader(
-                glyph: "flask",
+                glyph: "",
                 title: ExperimentText.name,
                 subtitle: TellsExperienceTheme.subtitle(for: "experiment"),
                 tint: tint
             )
-            if model.isPractice {
-                TellsPracticeBadge(text: ExperimentText.practiceBanner)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+
+            VStack(alignment: .leading, spacing: 12) {
+                if model.isPractice {
+                    TellsPracticeBadge(text: ExperimentText.practiceBanner)
+                }
+                content
             }
-            content
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+
             Spacer(minLength: 0)
+
+            footerBar
         }
-        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { TellsAmbientBackground(tint: tint) }
+    }
+
+    @ViewBuilder private var footerBar: some View {
+        switch model.phase {
+        case .choose:
+            Divider()
+            HStack {
+                Text("1 Pick a habit  /  2 Run 7 days  /  3 Compare")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(ExperimentText.start) { model.startExperiment() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                    .disabled(model.selected == nil)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+        case .waiting, .running:
+            Divider()
+            HStack {
+                Spacer()
+                endButton(ExperimentText.end)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+        case .notEnough(let record, _, _, _):
+            Divider()
+            HStack(spacing: 8) {
+                Spacer()
+                if !record.extended {
+                    Button(ExperimentText.addWeek) { model.addWeek() }
+                        .buttonStyle(.borderedProminent)
+                }
+                endButton(ExperimentText.clearResult)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+        case .result:
+            Divider()
+            HStack {
+                Text(ExperimentText.smallTest)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                endButton(ExperimentText.clearResult)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+        default:
+            EmptyView()
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -135,41 +196,26 @@ struct ExperimentView: View {
         case .loading:
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(ExperimentText.unreadable).tellsGlassCard()
+            Text(ExperimentText.unreadable).font(.system(size: 12)).foregroundStyle(.secondary)
         case .choose(let labeled):
             chooseView(labeled: labeled)
         case .waiting(let record):
-            VStack(alignment: .leading, spacing: 10) {
-                Text(record.change.title).font(.headline)
-                Text(ExperimentText.startsTomorrow).foregroundStyle(.secondary)
-                endButton(ExperimentText.end)
+            VStack(alignment: .leading, spacing: 6) {
+                TellsSectionLabel("Scheduled")
+                Text(record.change.title).font(.system(size: 14, weight: .semibold))
+                Text(ExperimentText.startsTomorrow).font(.system(size: 12)).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .tellsGlassCard()
         case .running(let record, let number, let days):
-            VStack(alignment: .leading, spacing: 12) {
-                Text(record.change.title).font(.headline)
-                Text(ExperimentText.dayLine(day: number, of: record.dayCount)).font(.subheadline).foregroundStyle(.secondary)
-                marks(days)
-                endButton(ExperimentText.end)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .tellsGlassCard()
-        case .notEnough(let record, let before, let change, _):
             VStack(alignment: .leading, spacing: 10) {
-                Text(ExperimentText.notEnough(beforeHave: before, changeHave: change, need: ExperimentRules.minimumLabeledDays))
-                    .font(.subheadline)
-                HStack(spacing: 8) {
-                    if !record.extended {
-                        Button(ExperimentText.addWeek) { model.addWeek() }
-                            .buttonStyle(.borderedProminent)
-                            .tint(TellsExperienceTheme.accent(for: "experiment"))
-                    }
-                    endButton(ExperimentText.clearResult)
-                }
+                TellsSectionLabel(ExperimentText.dayLine(day: number, of: record.dayCount))
+                Text(record.change.title).font(.system(size: 14, weight: .semibold))
+                Divider()
+                marks(days)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .tellsGlassCard()
+        case .notEnough(_, let before, let change, _):
+            Text(ExperimentText.notEnough(beforeHave: before, changeHave: change, need: ExperimentRules.minimumLabeledDays))
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
         case .result(let record, let result, let days):
             resultView(record: record, result: result, days: days)
         }
@@ -181,25 +227,18 @@ struct ExperimentView: View {
     }
 
     private func chooseView(labeled: Int) -> some View {
-        let tint = TellsExperienceTheme.accent(for: "experiment")
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                stepBadge("1", "Pick a habit")
-                stepBadge("2", "Run 7 days")
-                stepBadge("3", "Compare scores")
-            }
-            .tellsGlassCard(padding: 10)
-
-            Text(ExperimentText.intro).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(ExperimentText.intro).font(.system(size: 12)).foregroundStyle(.secondary)
+            TellsSectionLabel("Habits")
             VStack(spacing: 0) {
                 ForEach(Array(ExperimentChange.allCases.enumerated()), id: \.element.id) { index, change in
                     let isSelected = model.selected == change
                     Button { model.choose(change) } label: {
                         HStack(spacing: 10) {
                             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(isSelected ? tint : Color.secondary)
+                                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                             Text(change.title)
-                                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
                             Spacer()
                         }
                         .padding(.vertical, 8)
@@ -209,33 +248,14 @@ struct ExperimentView: View {
                     .accessibilityLabel(change.title)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                     if index < ExperimentChange.allCases.count - 1 {
-                        Divider().opacity(0.45)
+                        Divider()
                     }
                 }
             }
-
             if model.selected != nil, labeled < ExperimentRules.minimumLabeledDays {
-                Text(ExperimentText.weakWeekBefore(have: labeled)).font(.caption).foregroundStyle(.secondary)
+                Text(ExperimentText.weakWeekBefore(have: labeled)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            Button(ExperimentText.start) { model.startExperiment() }
-                .buttonStyle(.borderedProminent)
-                .tint(tint)
-                .disabled(model.selected == nil)
         }
-    }
-
-    private func stepBadge(_ number: String, _ label: String) -> some View {
-        HStack(spacing: 5) {
-            Text(number)
-                .font(.caption2.weight(.bold))
-                .frame(width: 16, height: 16)
-                .foregroundStyle(Color(nsColor: .windowBackgroundColor))
-                .background(Color.primary, in: Circle())
-            Text(label)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func marks(_ days: [ExperimentDay]) -> some View {
@@ -270,18 +290,21 @@ struct ExperimentView: View {
 
     private func resultView(record: ExperimentRecord, result: ExperimentResult, days: [ExperimentDay]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(record.change.title).font(.headline)
+            TellsSectionLabel("Result")
+            Text(record.change.title).font(.system(size: 14, weight: .semibold))
             chart(result)
-                .tellsGlassCard(padding: 10)
+            Divider()
             VStack(alignment: .leading, spacing: 4) {
                 Text(ExperimentText.result(
                     target: model.target, difference: result.difference, low: result.low, high: result.high, extended: record.extended))
-                    .font(.subheadline)
-                Text(ExperimentText.didChange(result.daysDone, of: result.dayCount)).font(.caption)
-                if result.includesZero { Text(ExperimentText.chance).font(.caption).foregroundStyle(.secondary) }
+                    .font(.system(size: 12))
+                Text(ExperimentText.didChange(result.daysDone, of: result.dayCount))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                if result.includesZero {
+                    Text(ExperimentText.chance).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
             }
-            Text(ExperimentText.smallTest).font(.caption2).foregroundStyle(.secondary)
-            endButton(ExperimentText.clearResult)
         }
     }
 
