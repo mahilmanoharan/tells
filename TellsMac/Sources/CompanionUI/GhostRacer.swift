@@ -406,60 +406,96 @@ struct GhostRacerView: View {
     @State private var fieldText = ""
 
     var body: some View {
+        let tint = TellsExperienceTheme.accent(for: "ghostRacer")
         VStack(alignment: .leading, spacing: 12) {
+            TellsExperienceHeader(
+                glyph: "keyboard",
+                title: GhostRacerText.name,
+                subtitle: TellsExperienceTheme.subtitle(for: "ghostRacer"),
+                tint: tint
+            )
             if model.isPractice {
-                Text(GhostRacerText.practiceBanner)
-                    .font(.callout)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                TellsPracticeBadge(text: GhostRacerText.practiceBanner)
             }
             content
             Spacer(minLength: 0)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { TellsAmbientBackground(tint: tint) }
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView()
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(GhostRacerText.unreadable)
+            Text(GhostRacerText.unreadable).tellsGlassCard()
         case .loaded(let outcome):
             loadedView(outcome)
         }
     }
 
     @ViewBuilder private func loadedView(_ outcome: GhostOutcome) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             switch outcome {
             case .ghost:
-                Text(GhostRacerText.intro(target: model.target)).font(.title3)
+                Text(GhostRacerText.intro(target: model.target))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             case .notEnough(let have, let need, let unit):
-                Text(GhostRacerText.notEnoughForGhost(have: have, need: need, unit: unit)).font(.title3)
+                Text(GhostRacerText.notEnoughForGhost(have: have, need: need, unit: unit))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
             raceView
         }
     }
 
     @ViewBuilder private var raceView: some View {
+        let tint = TellsExperienceTheme.accent(for: "ghostRacer")
         switch model.round {
         case .idle:
             sentenceCanvas(ghostPosition: nil)
-            Button(GhostRacerText.start) { model.startRound() }
+                .frame(maxWidth: .infinity)
+                .tellsGlassCard(padding: 14)
+            Button {
+                model.startRound()
+            } label: {
+                Label(GhostRacerText.start, systemImage: "flag.checkered")
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(tint)
         case .countdown(let remaining):
             sentenceCanvas(ghostPosition: nil)
-            Text("\(remaining)").font(.largeTitle.bold()).accessibilityLabel("Starting in \(remaining)")
-        case .racing:
-            if model.rhythm != nil {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: model.ghostDone)) { _ in
-                    sentenceCanvas(ghostPosition: model.ghostPosition(elapsed: model.elapsed))
-                }
-            } else {
-                sentenceCanvas(ghostPosition: nil)
+                .frame(maxWidth: .infinity)
+                .tellsGlassCard(padding: 14)
+            HStack {
+                Spacer()
+                Text("\(remaining)")
+                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 8)
+                    .glassEffect(.regular.tint(tint.opacity(0.22)), in: Capsule())
+                    .accessibilityLabel("Starting in \(remaining)")
+                Spacer()
             }
+        case .racing:
+            Group {
+                if model.rhythm != nil {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: model.ghostDone)) { _ in
+                        sentenceCanvas(ghostPosition: model.ghostPosition(elapsed: model.elapsed))
+                    }
+                } else {
+                    sentenceCanvas(ghostPosition: nil)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .tellsGlassCard(padding: 14, tint: tint)
+
             TextField(GhostRacerText.typeHere, text: $fieldText)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
@@ -482,9 +518,29 @@ struct GhostRacerView: View {
                 }
         case .finished(let result):
             sentenceCanvas(ghostPosition: nil)
-            Text(GhostRacerText.yourTime(result.yourSeconds)).font(.headline)
-            if let ghost = result.ghostSeconds { Text(GhostRacerText.ghostTime(ghost)).font(.headline) }
-            Button(GhostRacerText.again) { model.again() }
+                .frame(maxWidth: .infinity)
+                .tellsGlassCard(padding: 14)
+            HStack(spacing: 12) {
+                VStack(spacing: 2) {
+                    Text(GhostRacerText.yourTime(result.yourSeconds)).font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+                .tellsGlassCard(padding: 10, tint: tint)
+                if let ghost = result.ghostSeconds {
+                    VStack(spacing: 2) {
+                        Text(GhostRacerText.ghostTime(ghost)).font(.headline)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .tellsGlassCard(padding: 10, tint: .secondary)
+                }
+            }
+            Button {
+                model.again()
+            } label: {
+                Label(GhostRacerText.again, systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(tint)
         }
     }
 

@@ -69,40 +69,131 @@ public final class CheckInModel {
 
 public struct CheckInView: View {
     @State private var model: CheckInModel
+    private let showsHeaderAndBackground: Bool
 
-    public init(model: CheckInModel) {
+    public init(model: CheckInModel, showsHeaderAndBackground: Bool = true) {
         _model = State(initialValue: model)
+        self.showsHeaderAndBackground = showsHeaderAndBackground
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(CheckInText.title).font(.title2.bold())
-            Text(CheckInText.intro).foregroundStyle(.secondary)
-            ForEach(CheckInItem.allCases, id: \.self) { item in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(CheckInText.label(item))
-                    HStack {
-                        ForEach(Array(CheckInModel.scale), id: \.self) { score in
-                            Button("\(score)") { model.select(score, for: item) }
-                                .buttonStyle(.borderedProminent)
-                                .tint(model.scores[item] == score ? .accentColor : .gray)
-                                .accessibilityLabel("\(CheckInText.label(item)) \(score)")
-                        }
-                    }
+        VStack(alignment: .leading, spacing: 12) {
+            if showsHeaderAndBackground {
+                TellsExperienceHeader(
+                    glyph: "leaf.circle.fill",
+                    title: CheckInText.title,
+                    subtitle: "Quick daily pulse · skip anything you like",
+                    tint: .mint
+                )
+            }
+
+            Text(CheckInText.intro)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(spacing: 10) {
+                ForEach(CheckInItem.allCases, id: \.self) { item in
+                    itemCard(item)
                 }
             }
-            HStack {
-                if model.isSaved { Text(CheckInText.saved).foregroundStyle(.secondary) }
-                if model.saveFailed { Text(CheckInText.failed).foregroundStyle(.red) }
+
+            HStack(spacing: 10) {
+                if model.isSaved {
+                    Label(CheckInText.saved, systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.green)
+                } else if model.saveFailed {
+                    Label(CheckInText.failed, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.red)
+                }
                 Spacer()
-                Button(CheckInText.save) { Task { await model.save() } }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!model.canSave)
-                    .accessibilityIdentifier("tells.checkin.save")
+                Button {
+                    Task { await model.save() }
+                } label: {
+                    Text(CheckInText.save)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.mint)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!model.canSave)
+                .accessibilityIdentifier("tells.checkin.save")
             }
         }
-        .padding(20)
-        .frame(width: 380)
+        .padding(showsHeaderAndBackground ? 18 : 4)
+        .frame(width: showsHeaderAndBackground ? 400 : nil)
+        .background {
+            if showsHeaderAndBackground {
+                TellsAmbientBackground(tint: .mint)
+            }
+        }
+    }
+
+    private func itemCard(_ item: CheckInItem) -> some View {
+        let tint = tintColor(for: item)
+        let score = model.scores[item]
+        let anchors = scaleAnchors(for: item)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol(for: item))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 22, height: 22)
+                    .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                Text(CheckInText.label(item))
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(score.map { "\($0) / 5" } ?? "Optional")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(score == nil ? Color.secondary : tint)
+                    .monospacedDigit()
+            }
+
+            TellsScalePicker(
+                selected: score,
+                tint: tint,
+                accessibilityPrefix: CheckInText.label(item)
+            ) { value in
+                model.select(value, for: item)
+            }
+
+            HStack {
+                Text(anchors.low)
+                Spacer()
+                Text(anchors.high)
+            }
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+        }
+        .tellsGlassCard(cornerRadius: 14, padding: 12, tint: score == nil ? nil : tint)
+    }
+
+    private func tintColor(for item: CheckInItem) -> Color {
+        switch item {
+        case .energy: .orange
+        case .mood: .mint
+        case .social: .cyan
+        }
+    }
+
+    private func symbol(for item: CheckInItem) -> String {
+        switch item {
+        case .energy: "bolt.fill"
+        case .mood: "sun.max.fill"
+        case .social: "person.2.fill"
+        }
+    }
+
+    private func scaleAnchors(for item: CheckInItem) -> (low: String, high: String) {
+        switch item {
+        case .energy: ("Low", "High")
+        case .mood: ("Low", "Great")
+        case .social: ("Solo", "Connected")
+        }
     }
 }
 

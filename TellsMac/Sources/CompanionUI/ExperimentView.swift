@@ -111,53 +111,65 @@ struct ExperimentView: View {
     let model: ExperimentModel
 
     var body: some View {
+        let tint = TellsExperienceTheme.accent(for: "experiment")
         VStack(alignment: .leading, spacing: 12) {
+            TellsExperienceHeader(
+                glyph: "flask",
+                title: ExperimentText.name,
+                subtitle: TellsExperienceTheme.subtitle(for: "experiment"),
+                tint: tint
+            )
             if model.isPractice {
-                Text(ExperimentText.practiceBanner)
-                    .font(.callout)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                TellsPracticeBadge(text: ExperimentText.practiceBanner)
             }
             content
             Spacer(minLength: 0)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { TellsAmbientBackground(tint: tint) }
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView()
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(ExperimentText.unreadable)
+            Text(ExperimentText.unreadable).tellsGlassCard()
         case .choose(let labeled):
             chooseView(labeled: labeled)
         case .waiting(let record):
             VStack(alignment: .leading, spacing: 10) {
-                Text(record.change.title).font(.title3)
-                Text(ExperimentText.startsTomorrow)
+                Text(record.change.title).font(.headline)
+                Text(ExperimentText.startsTomorrow).foregroundStyle(.secondary)
                 endButton(ExperimentText.end)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tellsGlassCard()
         case .running(let record, let number, let days):
-            VStack(alignment: .leading, spacing: 10) {
-                Text(record.change.title).font(.title3)
-                Text(ExperimentText.dayLine(day: number, of: record.dayCount)).font(.headline)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(record.change.title).font(.headline)
+                Text(ExperimentText.dayLine(day: number, of: record.dayCount)).font(.subheadline).foregroundStyle(.secondary)
                 marks(days)
                 endButton(ExperimentText.end)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tellsGlassCard()
         case .notEnough(let record, let before, let change, _):
             VStack(alignment: .leading, spacing: 10) {
                 Text(ExperimentText.notEnough(beforeHave: before, changeHave: change, need: ExperimentRules.minimumLabeledDays))
-                    .font(.title3)
-                HStack {
+                    .font(.subheadline)
+                HStack(spacing: 8) {
                     if !record.extended {
                         Button(ExperimentText.addWeek) { model.addWeek() }
+                            .buttonStyle(.borderedProminent)
+                            .tint(TellsExperienceTheme.accent(for: "experiment"))
                     }
                     endButton(ExperimentText.clearResult)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tellsGlassCard()
         case .result(let record, let result, let days):
             resultView(record: record, result: result, days: days)
         }
@@ -165,29 +177,49 @@ struct ExperimentView: View {
 
     private func endButton(_ title: String) -> some View {
         Button(title) { model.endExperiment() }
+            .buttonStyle(.bordered)
     }
 
     private func chooseView(labeled: Int) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(ExperimentText.intro).font(.title3)
-            Text(ExperimentText.choose).foregroundStyle(.secondary)
-            ForEach(ExperimentChange.allCases) { change in
-                Button { model.choose(change) } label: {
-                    HStack {
-                        Image(systemName: model.selected == change ? "largecircle.fill.circle" : "circle")
-                        Text(change.title)
-                        Spacer()
+        let tint = TellsExperienceTheme.accent(for: "experiment")
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(ExperimentText.intro).font(.subheadline).foregroundStyle(.secondary)
+            VStack(spacing: 6) {
+                ForEach(ExperimentChange.allCases) { change in
+                    let isSelected = model.selected == change
+                    Button { model.choose(change) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(isSelected ? tint : Color.secondary)
+                            Text(change.title)
+                                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(isSelected ? tint.opacity(0.16) : Color.primary.opacity(0.04))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(isSelected ? tint.opacity(0.6) : Color.primary.opacity(0.08), lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(change.title)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(change.title)
-                .accessibilityAddTraits(model.selected == change ? .isSelected : [])
             }
+            .tellsGlassCard(padding: 10)
+
             if model.selected != nil, labeled < ExperimentRules.minimumLabeledDays {
-                Text(ExperimentText.weakWeekBefore(have: labeled)).foregroundStyle(.secondary)
+                Text(ExperimentText.weakWeekBefore(have: labeled)).font(.caption).foregroundStyle(.secondary)
             }
             Button(ExperimentText.start) { model.startExperiment() }
+                .buttonStyle(.borderedProminent)
+                .tint(tint)
                 .disabled(model.selected == nil)
         }
     }
@@ -195,8 +227,9 @@ struct ExperimentView: View {
     private func marks(_ days: [ExperimentDay]) -> some View {
         HStack(spacing: 8) {
             ForEach(days) { day in
-                VStack(spacing: 2) {
+                VStack(spacing: 3) {
                     Image(systemName: symbol(day.mark))
+                        .foregroundStyle(day.mark == .done ? .green : (day.mark == .notDone ? .orange : .secondary))
                     Text("\(day.number)").font(.caption2).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .ignore)
@@ -225,11 +258,15 @@ struct ExperimentView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(record.change.title).font(.headline)
             chart(result)
-            Text(ExperimentText.result(
-                target: model.target, difference: result.difference, low: result.low, high: result.high, extended: record.extended))
-            Text(ExperimentText.didChange(result.daysDone, of: result.dayCount))
-            if result.includesZero { Text(ExperimentText.chance) }
-            Text(ExperimentText.smallTest).font(.footnote).foregroundStyle(.secondary)
+                .tellsGlassCard(padding: 10)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(ExperimentText.result(
+                    target: model.target, difference: result.difference, low: result.low, high: result.high, extended: record.extended))
+                    .font(.subheadline)
+                Text(ExperimentText.didChange(result.daysDone, of: result.dayCount)).font(.caption)
+                if result.includesZero { Text(ExperimentText.chance).font(.caption).foregroundStyle(.secondary) }
+            }
+            Text(ExperimentText.smallTest).font(.caption2).foregroundStyle(.secondary)
             endButton(ExperimentText.clearResult)
         }
     }

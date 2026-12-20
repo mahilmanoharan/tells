@@ -390,49 +390,63 @@ struct NudgeView: View {
     let model: NudgeModel
 
     var body: some View {
+        let tint = TellsExperienceTheme.accent(for: "nudge")
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                TellsExperienceHeader(
+                    glyph: "bell",
+                    title: NudgeText.name,
+                    subtitle: TellsExperienceTheme.subtitle(for: "nudge"),
+                    tint: tint
+                )
                 if model.isPractice {
-                    Text(NudgeText.practiceBanner)
-                        .font(.callout)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                    TellsPracticeBadge(text: NudgeText.practiceBanner)
                 }
                 content
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .background { TellsAmbientBackground(tint: tint) }
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView()
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(NudgeText.unreadable)
+            Text(NudgeText.unreadable).tellsGlassCard()
         case .permission(let kind):
             VStack(alignment: .leading, spacing: 10) {
                 Text(NudgeText.needsPermission(kind))
                 Button(NudgeText.openPermissions) { model.openPermissions() }
+                    .buttonStyle(.borderedProminent)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tellsGlassCard(tint: .orange)
         case .notOnThisMac:
-            Text(NudgeText.noKeyboard)
+            Text(NudgeText.noKeyboard).tellsGlassCard()
         case .loaded(let days):
             if days < NudgeLoader.neededDays {
-                Text(NudgeText.learning(have: days, need: NudgeLoader.neededDays)).font(.title3)
+                Text(NudgeText.learning(have: days, need: NudgeLoader.neededDays))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             } else {
                 Text(NudgeText.intro)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
             settingsSection
+                .tellsGlassCard(padding: 12)
             timeline
+                .tellsGlassCard(padding: 12)
         }
     }
 
     private var settingsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle(NudgeText.nudgeSwitch, isOn: Binding(get: { model.settings.isEnabled }, set: { model.setEnabled($0) }))
+                .toggleStyle(.switch)
             Picker(NudgeText.sensitivity, selection: Binding(get: { model.settings.sensitivity }, set: { model.setSensitivity($0) })) {
                 ForEach(DriftSensitivity.allCases, id: \.self) { Text(NudgeText.sensitivityName($0)).tag($0) }
             }
@@ -440,6 +454,7 @@ struct NudgeView: View {
             Toggle(NudgeText.quietHours, isOn: Binding(
                 get: { model.settings.quietHours != nil },
                 set: { model.setQuietHours($0 ? QuietHours.suggested : nil) }))
+                .toggleStyle(.switch)
             if let quiet = model.settings.quietHours {
                 HStack {
                     timePicker(NudgeText.quietFrom, minute: quiet.startMinute) { QuietHours(startMinute: $0, endMinute: quiet.endMinute) }
@@ -467,29 +482,30 @@ struct NudgeView: View {
     private var timeline: some View {
         let periods = model.periods
         let calendar = model.calendar
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(NudgeText.timelineLabel).font(.caption).foregroundStyle(.secondary)
+        let tint = TellsExperienceTheme.accent(for: "nudge")
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(NudgeText.timelineLabel).font(.caption.weight(.semibold))
             Canvas { graphics, size in
-                graphics.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.secondary.opacity(0.15)))
+                graphics.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8), with: .color(.primary.opacity(0.06)))
                 for period in periods {
                     let span = NudgeTimeline.span(period, now: Date(), calendar: calendar)
                     let x = span.from * size.width
-                    graphics.fill(Path(CGRect(x: x, y: 0, width: max(2, (span.to - span.from) * size.width), height: size.height)),
-                                  with: .color(.accentColor))
+                    let rect = CGRect(x: x, y: 2, width: max(3, (span.to - span.from) * size.width), height: size.height - 4)
+                    graphics.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(tint))
                 }
             }
-            .frame(height: 24)
+            .frame(height: 28)
             .accessibilityLabel(NudgeText.timelineLabel)
             HStack {
                 Text("00:00"); Spacer(); Text("12:00"); Spacer(); Text("00:00")
             }
             .font(.caption2)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.tertiary)
             if periods.isEmpty {
-                Text(NudgeText.noPeriods).foregroundStyle(.secondary)
+                Text(NudgeText.noPeriods).font(.caption).foregroundStyle(.secondary)
             } else {
-                Text(NudgeText.periodCount(periods.count))
-                ForEach(periods) { Text(NudgeText.periodLine($0, calendar: calendar)).font(.callout) }
+                Text(NudgeText.periodCount(periods.count)).font(.caption.weight(.medium))
+                ForEach(periods) { Text(NudgeText.periodLine($0, calendar: calendar)).font(.caption).foregroundStyle(.secondary) }
             }
         }
     }

@@ -7,7 +7,7 @@ import TellsCore
 public enum RadialMenuLayout {
     public static let itemDiameter: CGFloat = 28
     public static let radius: CGFloat = 76
-    public static let panelSize = CGSize(width: 400, height: 300)
+    public static let panelSize = CGSize(width: 580, height: 400)
 
     /// Item centers relative to the companion center. y points up (AppKit). Item 1 is at 12 o'clock,
     /// and the items follow clockwise. If an item would leave `bounds`, all items share a 180 degree arc
@@ -138,6 +138,7 @@ public final class RadialMenuModel {
 
 struct RadialMenuView: View {
     static let side = RadialMenuLayout.panelSize
+    private static let orbSize: CGFloat = 34
     let model: RadialMenuModel
     @State private var spread = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -151,54 +152,121 @@ struct RadialMenuView: View {
             ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
                 itemView(item, index: index)
             }
-            if let label = labelledItem, let index = model.items.firstIndex(of: label) {
-                Text(label.name)
-                    .font(.caption)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(.regularMaterial, in: Capsule())
-                    .position(position(of: index, extra: 34))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
         }
         .frame(width: Self.side.width, height: Self.side.height)
         .onAppear {
-            if reduceMotion { spread = true } else { withAnimation(.easeOut(duration: 0.2)) { spread = true } }
+            if reduceMotion {
+                spread = true
+            } else {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) { spread = true }
+            }
         }
     }
 
-    private var labelledItem: RadialMenuItem? {
-        if let id = model.hoveredID { return model.items.first { $0.id == id } }
-        return model.usedKeyboard ? model.focusedItem : nil
+    private func offset(for index: Int) -> CGPoint {
+        model.offsets.indices.contains(index) ? model.offsets[index] : .zero
     }
 
-    private func position(of index: Int, extra: CGFloat = 0) -> CGPoint {
+    private func position(of index: Int) -> CGPoint {
         guard spread, model.offsets.indices.contains(index) else { return center }
-        let offset = model.offsets[index]
-        let length = hypot(offset.x, offset.y)
-        let scale = length > 0 ? (length + extra) / length : 1
-        return CGPoint(x: center.x + offset.x * scale, y: center.y - offset.y * scale)   // SwiftUI y points down
+        let value = model.offsets[index]
+        return CGPoint(x: center.x + value.x, y: center.y - value.y)   // SwiftUI y points down
     }
 
     private func itemView(_ item: RadialMenuItem, index: Int) -> some View {
         let isFocused = index == model.focusIndex
-        return Button { model.choose(item.id) } label: {
-            Image(systemName: item.glyph)
-                .font(.system(size: 13))
-                .frame(width: RadialMenuLayout.itemDiameter, height: RadialMenuLayout.itemDiameter)
-                .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
-                .overlay(Circle().strokeBorder(isFocused ? Color.accentColor : Color.secondary.opacity(0.5),
-                                               lineWidth: isFocused ? 2 : 1))
+        let isHovered = model.hoveredID == item.id
+        let isHighlighted = isHovered || (model.usedKeyboard && isFocused)
+        let tint = TellsExperienceTheme.accent(for: item.id)
+        let label = isHighlighted ? item.name : TellsExperienceTheme.shortLabel(for: item.id, fallback: item.name)
+        let itemOffset = offset(for: index)
+
+        return Button {
+            model.choose(item.id)
+        } label: {
+            itemContent(item: item, label: label, tint: tint, isFocused: isFocused,
+                        isHighlighted: isHighlighted, offset: itemOffset)
         }
         .buttonStyle(.plain)
-        .opacity(item.isDimmed ? 0.5 : 1)
+        .opacity(item.isDimmed ? 0.55 : 1)
+        .scaleEffect(spread ? (isHighlighted ? 1.07 : 1) : 0.4)
+        .opacity(spread ? 1 : 0)
         .position(position(of: index))
+        .animation(.spring(response: 0.22, dampingFraction: 0.8), value: isHighlighted)
         .onHover { inside in
             if inside { model.hoveredID = item.id } else if model.hoveredID == item.id { model.hoveredID = nil }
         }
         .accessibilityLabel(item.accessibilityLabel)
         .accessibilityIdentifier("tells.radial.item.\(item.id)")
         .accessibilityAddTraits(isFocused ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func itemContent(
+        item: RadialMenuItem,
+        label: String,
+        tint: Color,
+        isFocused: Bool,
+        isHighlighted: Bool,
+        offset: CGPoint
+    ) -> some View {
+        let orb = Image(systemName: item.glyph)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(isHighlighted ? .white : tint)
+            .frame(width: Self.orbSize, height: Self.orbSize)
+            .background {
+                if isHighlighted {
+                    Circle().fill(tint)
+                }
+            }
+            .glassEffect(
+                isHighlighted ? .regular.tint(tint.opacity(0.65)).interactive() : .regular.tint(tint.opacity(0.14)).interactive(),
+                in: Circle()
+            )
+            .overlay(
+                Circle().strokeBorder(
+                    isHighlighted ? Color.white.opacity(0.75) : (isFocused ? tint.opacity(0.7) : Color.clear),
+                    lineWidth: isHighlighted ? 1.5 : 1.25
+                )
+            )
+            .shadow(color: isHighlighted ? tint.opacity(0.38) : .black.opacity(0.14), radius: isHighlighted ? 10 : 5, y: 2)
+
+        let caption = Text(label)
+            .font(.system(size: 11, weight: isHighlighted ? .semibold : .medium))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(isHighlighted ? .primary : .secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .glassEffect(
+                isHighlighted ? .regular.tint(tint.opacity(0.22)) : .regular,
+                in: Capsule()
+            )
+            .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+
+        if abs(offset.x) <= 14 {
+            // 12 o'clock and 6 o'clock items keep their labels centered outward vertically.
+            ZStack {
+                orb
+                caption.offset(y: offset.y >= 0 ? -30 : 30)
+            }
+        } else {
+            // Side items float their label outward so labels never cover Sprout or neighbor pills.
+            let isLeft = offset.x < 0
+            ZStack {
+                orb
+                HStack(spacing: 0) {
+                    if isLeft {
+                        caption
+                            .offset(x: -Self.orbSize / 2 - 6)
+                    } else {
+                        caption
+                            .offset(x: Self.orbSize / 2 + 6)
+                    }
+                }
+                .frame(width: 0, alignment: isLeft ? .trailing : .leading)
+            }
+        }
     }
 }
 
@@ -280,7 +348,7 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
         let center = CGPoint(x: frame.midX, y: frame.midY)
         // DEFAULT: D-093
         let bounds = (companion.panel.screen ?? NSScreen.main)?.visibleFrame
-        let ringRadius = max(RadialMenuLayout.radius, frame.width / 2 + 28)
+        let ringRadius = max(92, frame.width / 2 + 44)
         let offsets = RadialMenuLayout.offsets(count: experiences.count, companionCenter: center, bounds: bounds,
                                                radius: ringRadius)
         let items = experiences.map { RadialMenuItem(id: $0.id, name: $0.displayName, glyph: $0.glyph) }

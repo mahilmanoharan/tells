@@ -328,91 +328,146 @@ struct TypingSoundView: View {
     let model: TypingSoundModel
 
     var body: some View {
+        let tint = TellsExperienceTheme.accent(for: "typingSound")
         VStack(alignment: .leading, spacing: 12) {
+            TellsExperienceHeader(
+                glyph: "waveform",
+                title: TypingSoundText.name,
+                subtitle: TellsExperienceTheme.subtitle(for: "typingSound"),
+                tint: tint
+            )
             if model.isPractice {
-                Text(TypingSoundText.practiceBanner)
-                    .font(.callout)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                TellsPracticeBadge(text: TypingSoundText.practiceBanner)
             }
             content
             Spacer(minLength: 0)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { TellsAmbientBackground(tint: tint) }
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView()
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(TypingSoundText.unreadable)
+            Text(TypingSoundText.unreadable).tellsGlassCard()
         case .permission(let kind):
             VStack(alignment: .leading, spacing: 10) {
                 Text(TypingSoundText.needsPermission(kind))
                 Button(TypingSoundText.openPermissions) { model.openPermissions() }
+                    .buttonStyle(.borderedProminent)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tellsGlassCard(tint: .orange)
         case .notOnThisMac:
-            Text(TypingSoundText.noKeyboard)
+            Text(TypingSoundText.noKeyboard).tellsGlassCard()
         case .loaded(let content):
             loadedView(content)
         }
     }
 
     @ViewBuilder private func loadedView(_ content: TypingSoundContent) -> some View {
+        let tint = TellsExperienceTheme.accent(for: "typingSound")
         VStack(alignment: .leading, spacing: 10) {
-            Text(TypingSoundText.intro(target: model.target)).font(.title3)
+            Text(TypingSoundText.intro(target: model.target))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             if !content.today.isUsable {
                 Text(TypingSoundText.notEnoughToday(have: content.today.typingWindowCount,
                                                     need: TypingDay.usableTypingWindows))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            timeline("Today", day: content.today, marker: model.markerFraction(for: .today))
-            if let reference = content.reference {
-                Text(TypingSoundText.referenceLine(target: model.target, day: reference.day.day, score: reference.score))
-                timeline("Reference day", day: reference.day, marker: model.markerFraction(for: .reference))
-            } else {
-                Text(TypingSoundText.noReference).foregroundStyle(.secondary)
+            VStack(spacing: 10) {
+                timeline("Today", day: content.today, marker: model.markerFraction(for: .today), tint: tint)
+                if let reference = content.reference {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(TypingSoundText.referenceLine(target: model.target, day: reference.day.day, score: reference.score))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        timeline("Reference day", day: reference.day, marker: model.markerFraction(for: .reference), tint: .mint)
+                    }
+                } else {
+                    Text(TypingSoundText.noReference)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+            .tellsGlassCard(padding: 12)
+
             if !model.audioAvailable {
-                Text(TypingSoundText.noSound).foregroundStyle(.secondary)
+                Text(TypingSoundText.noSound).font(.caption).foregroundStyle(.secondary)
             }
             if model.playbackFailed {
-                Text(TypingSoundText.playFailed).foregroundStyle(.red)
+                Text(TypingSoundText.playFailed).font(.caption).foregroundStyle(.red)
             }
-            HStack {
-                Button(TypingSoundText.playToday) { model.play(.today) }.disabled(!model.canPlay(.today))
-                Button(TypingSoundText.playReference) { model.play(.reference) }.disabled(!model.canPlay(.reference))
-                Button(TypingSoundText.playBoth) { model.play(.both) }.disabled(!model.canPlay(.both))
-                Button(TypingSoundText.stop) { model.stopPlayback() }.disabled(model.playing == nil)
+            HStack(spacing: 8) {
+                Button {
+                    model.play(.today)
+                } label: {
+                    Label(TypingSoundText.playToday, systemImage: "play.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(tint)
+                .disabled(!model.canPlay(.today))
+
+                Button {
+                    model.play(.reference)
+                } label: {
+                    Label(TypingSoundText.playReference, systemImage: "play")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!model.canPlay(.reference))
+
+                Button {
+                    model.play(.both)
+                } label: {
+                    Label(TypingSoundText.playBoth, systemImage: "headphones")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!model.canPlay(.both))
+
+                Spacer()
+
+                Button {
+                    model.stopPlayback()
+                } label: {
+                    Image(systemName: "stop.fill")
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.playing == nil)
+                .accessibilityLabel(TypingSoundText.stop)
             }
+            .controlSize(.small)
         }
     }
 
-    private func timeline(_ title: String, day: TypingDay, marker: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+    private func timeline(_ title: String, day: TypingDay, marker: Double?, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.weight(.semibold))
             Canvas { graphics, size in
-                graphics.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.secondary.opacity(0.15)))
+                let bg = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8)
+                graphics.fill(bg, with: .color(.primary.opacity(0.06)))
                 for bar in day.bars where bar.isTyping {
                     let x = bar.dayFraction * size.width
-                    graphics.fill(Path(CGRect(x: x, y: size.height * 0.3, width: 2, height: size.height * 0.4)),
-                                  with: .color(.accentColor))
+                    let barRect = CGRect(x: x, y: size.height * 0.24, width: 2.5, height: size.height * 0.52)
+                    graphics.fill(Path(roundedRect: barRect, cornerRadius: 1.25), with: .color(tint))
                 }
                 if let marker {
-                    graphics.fill(Path(CGRect(x: marker * size.width - 1, y: 0, width: 3, height: size.height)),
-                                  with: .color(.primary))
+                    let playhead = CGRect(x: marker * size.width - 1.5, y: 2, width: 3, height: size.height - 4)
+                    graphics.fill(Path(roundedRect: playhead, cornerRadius: 1.5), with: .color(.primary))
                 }
             }
-            .frame(height: 24)
+            .frame(height: 28)
             .accessibilityLabel("\(title) timeline, midnight to midnight")
             HStack {
                 Text("00:00"); Spacer(); Text("12:00"); Spacer(); Text("00:00")
             }
             .font(.caption2)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.tertiary)
         }
     }
 }

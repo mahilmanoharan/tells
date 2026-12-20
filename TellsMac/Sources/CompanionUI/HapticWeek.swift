@@ -305,27 +305,31 @@ struct HapticWeekView: View {
     let model: HapticWeekModel
 
     var body: some View {
+        let tint = TellsExperienceTheme.accent(for: "hapticWeek")
         VStack(alignment: .leading, spacing: 12) {
+            TellsExperienceHeader(
+                glyph: "hand.point.up.left",
+                title: HapticWeekText.name,
+                subtitle: TellsExperienceTheme.subtitle(for: "hapticWeek"),
+                tint: tint
+            )
             if model.isPractice {
-                Text(HapticWeekText.practiceBanner)
-                    .font(.callout)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                TellsPracticeBadge(text: HapticWeekText.practiceBanner)
             }
             content
             Spacer(minLength: 0)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { TellsAmbientBackground(tint: tint) }
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView()
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(HapticWeekText.unreadable)
+            Text(HapticWeekText.unreadable).tellsGlassCard()
         case .loaded(let content):
             loadedView(content)
         }
@@ -333,26 +337,43 @@ struct HapticWeekView: View {
 
     @ViewBuilder private func loadedView(_ content: HapticWeekContent) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(HapticWeekText.explanation).font(.title3)
+            Text(HapticWeekText.explanation)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             switch content.status {
             case .ready:
-                if let mean = content.mean { Text(HapticWeekText.average(mean)).foregroundStyle(.secondary) }
+                if let mean = content.mean {
+                    Text(HapticWeekText.average(mean))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             case .notEnoughWeek(let have):
                 Text(HapticWeekText.notEnoughWeek(have: have, need: HapticWeekRules.minimumWeekDays))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             case .notEnoughMonth(let have):
                 Text(HapticWeekText.notEnoughMonth(have: have, need: HapticWeekRules.minimumAverageDays))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             if !model.hasTrackpad {
-                Text(HapticWeekText.noTrackpad).foregroundStyle(.secondary)
+                Text(HapticWeekText.noTrackpad).font(.caption).foregroundStyle(.secondary)
             }
             strip(content)
-            if let line = model.selectedLine { Text(line) }
+                .tellsGlassCard(padding: 12)
+            if let line = model.selectedLine {
+                Text(line)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .glassEffect(.regular.tint(Color.orange.opacity(0.16)), in: Capsule())
+            }
         }
     }
 
     private func strip(_ content: HapticWeekContent) -> some View {
         GeometryReader { proxy in
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ForEach(Array(content.days.enumerated()), id: \.element.id) { index, day in
                     column(day, index: index)
                 }
@@ -367,20 +388,31 @@ struct HapticWeekView: View {
                 }
             }
         }
-        .frame(height: 130)
+        .frame(height: 132)
     }
 
     private func column(_ day: HapticDay, index: Int) -> some View {
-        VStack(spacing: 6) {
+        let isSelected = index == model.selected
+        let tint = TellsExperienceTheme.accent(for: "hapticWeek")
+        return VStack(spacing: 6) {
             ZStack(alignment: .top) {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(index == model.selected ? Color.accentColor.opacity(0.35) : Color.secondary.opacity(0.15))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? tint.opacity(0.32) : Color.primary.opacity(0.06))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(isSelected ? tint.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.25 : 0.75)
+                    )
                 if day.isLow {
                     // The raised mark for a low day (the visual fallback).
-                    Capsule().fill(Color.primary).frame(width: 24, height: day.isLowest ? 12 : 6).padding(.top, 8)
+                    Capsule()
+                        .fill(day.isLowest ? tint : Color.primary.opacity(0.8))
+                        .frame(width: 24, height: day.isLowest ? 12 : 6)
+                        .padding(.top, 10)
                 }
             }
-            Text(String(day.weekday.prefix(3))).font(.caption)
+            Text(String(day.weekday.prefix(3)))
+                .font(.caption.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? .primary : .secondary)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())

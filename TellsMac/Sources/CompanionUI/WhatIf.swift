@@ -371,47 +371,63 @@ struct WhatIfView: View {
     let model: WhatIfModel
 
     var body: some View {
+        let tint = TellsExperienceTheme.accent(for: "whatIf")
         VStack(alignment: .leading, spacing: 12) {
+            TellsExperienceHeader(
+                glyph: "slider.horizontal.3",
+                title: WhatIfText.name,
+                subtitle: TellsExperienceTheme.subtitle(for: "whatIf"),
+                tint: tint
+            )
             if model.isPractice {
-                Text(WhatIfText.practiceBanner)
-                    .font(.callout)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                TellsPracticeBadge(text: WhatIfText.practiceBanner)
             }
             content
             Spacer(minLength: 0)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { TellsAmbientBackground(tint: tint) }
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView()
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
-            Text(WhatIfText.unreadable)
+            Text(WhatIfText.unreadable).tellsGlassCard()
         case .checkIn:
-            if let checkInModel = model.checkInModel { CheckInView(model: checkInModel) }
+            if let checkInModel = model.checkInModel {
+                ScrollView {
+                    CheckInView(model: checkInModel, showsHeaderAndBackground: false)
+                        .frame(maxWidth: .infinity)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
         case .unusedModel:
-            Text(WhatIfText.unusedModel).font(.title3)
+            Text(WhatIfText.unusedModel).font(.subheadline).tellsGlassCard()
         case .noRange:
-            Text(WhatIfText.noRange).font(.title3)
+            Text(WhatIfText.noRange).font(.subheadline).tellsGlassCard()
         case .notEnoughDays(let have):
-            Text(WhatIfText.notEnoughDays(have: have, need: WhatIfLoader.minimumDays)).font(.title3)
+            Text(WhatIfText.notEnoughDays(have: have, need: WhatIfLoader.minimumDays))
+                .font(.subheadline)
+                .tellsGlassCard()
         case .noPrediction(let windows):
-            VStack(alignment: .leading, spacing: 8) {
-                Text(WhatIfText.notEnoughToday).font(.title3)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(WhatIfText.notEnoughToday).font(.headline)
                 Text(WhatIfText.windowsProgress(have: windows, need: DataThreshold.minimumWindowsToday))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tellsGlassCard()
         case .ready:
             readyView
         }
     }
 
     @ViewBuilder private var readyView: some View {
+        let tint = TellsExperienceTheme.accent(for: "whatIf")
         if let kind = model.selected, let range = model.range {
             VStack(alignment: .leading, spacing: 10) {
                 if model.sliders.count > 1 {
@@ -421,20 +437,37 @@ struct WhatIfView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
-                HStack {
-                    Text(kind.title).font(.headline)
-                    Spacer()
-                    Text(kind.label(model.value)).monospacedDigit()
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(kind.title).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text(kind.label(model.value))
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(tint)
+                            .monospacedDigit()
+                    }
+                    Slider(value: Binding(get: { model.value }, set: { model.setValue($0) }), in: range)
+                        .tint(tint)
+                        .accessibilityLabel(kind.title)
                 }
-                Slider(value: Binding(get: { model.value }, set: { model.setValue($0) }), in: range)
-                    .accessibilityLabel(kind.title)
+                .tellsGlassCard(padding: 12)
+
                 chart(kind: kind)
-                if let text = model.summaryText { Text(text) }
-                HStack {
-                    Button(WhatIfText.reset) { model.reset() }
-                    Button(WhatIfText.testIt) { model.testIt() }
+                    .tellsGlassCard(padding: 10)
+
+                if let text = model.summaryText {
+                    Text(text).font(.caption)
                 }
-                Text(WhatIfText.disclaimer).font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Button(WhatIfText.reset) { model.reset() }
+                        .buttonStyle(.bordered)
+                    Button(WhatIfText.testIt) { model.testIt() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(tint)
+                    Spacer()
+                }
+                .controlSize(.small)
+                Text(WhatIfText.disclaimer).font(.caption2).foregroundStyle(.secondary)
             }
         }
     }

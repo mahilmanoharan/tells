@@ -288,63 +288,109 @@ struct YouVsMacView: View {
     let model: YouVsMacModel
 
     var body: some View {
+        let tint = TellsExperienceTheme.accent(for: "youVsMac")
         VStack(alignment: .leading, spacing: 12) {
+            TellsExperienceHeader(
+                glyph: "questionmark.circle",
+                title: YouVsMacText.name,
+                subtitle: TellsExperienceTheme.subtitle(for: "youVsMac"),
+                tint: tint
+            )
             if model.isPractice {
-                Text(YouVsMacText.practiceBanner)
-                    .font(.callout)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                TellsPracticeBadge(text: YouVsMacText.practiceBanner)
             }
             content
             Spacer(minLength: 0)
-            Text(model.score.text).font(.footnote).foregroundStyle(.secondary)
+            HStack {
+                Image(systemName: "trophy.fill")
+                    .font(.caption2)
+                    .foregroundStyle(tint)
+                Text(model.score.text)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .glassEffect(.regular, in: Capsule())
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { TellsAmbientBackground(tint: tint) }
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView()
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unreadable:
             Text(YouVsMacText.unreadable)
+                .tellsGlassCard()
         case .askForecast:
-            VStack(alignment: .leading, spacing: 10) {
-                Text(YouVsMacText.ask(target: model.target)).font(.title3)
-                HStack {
-                    ForEach(Array(CheckInModel.scale), id: \.self) { value in
-                        Button("\(value)") { model.selectForecast(value) }
-                            .accessibilityLabel("Forecast \(value)")
-                    }
+            VStack(alignment: .leading, spacing: 12) {
+                Text(YouVsMacText.ask(target: model.target)).font(.headline)
+                TellsScalePicker(
+                    selected: nil,
+                    tint: TellsExperienceTheme.accent(for: "youVsMac"),
+                    accessibilityPrefix: "Forecast"
+                ) { value in
+                    model.selectForecast(value)
                 }
+                HStack {
+                    Text("Low"); Spacer(); Text("High")
+                }
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
             }
+            .tellsGlassCard(tint: TellsExperienceTheme.accent(for: "youVsMac"))
         case .checkIn:
-            if let checkInModel = model.checkInModel { CheckInView(model: checkInModel) }
+            if let checkInModel = model.checkInModel {
+                ScrollView {
+                    CheckInView(model: checkInModel, showsHeaderAndBackground: false)
+                        .frame(maxWidth: .infinity)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
         case .reveal(let reveal):
             revealView(reveal)
         }
     }
 
     @ViewBuilder private func revealView(_ reveal: YouVsMacReveal) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let tint = TellsExperienceTheme.accent(for: "youVsMac")
+        VStack(alignment: .leading, spacing: 12) {
             if reveal.mac == nil {
-                Text(YouVsMacText.notEnoughData).font(.title3)
-                Text(YouVsMacText.progress(have: reveal.windowCount, need: DataThreshold.minimumWindowsToday))
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(YouVsMacText.notEnoughData).font(.headline)
+                    Text(YouVsMacText.progress(have: reveal.windowCount, need: DataThreshold.minimumWindowsToday))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .tellsGlassCard()
             }
-            HStack(spacing: 24) {
-                value("Your forecast", reveal.forecast.map(String.init))
-                if reveal.mac != nil { value("Mac guess", reveal.mac.map(YouVsMacText.format)) }
-                value("Your check-in", reveal.label.map(String.init))
+            HStack(spacing: 12) {
+                value("Your forecast", reveal.forecast.map(String.init), tint: .cyan)
+                if reveal.mac != nil { value("Mac guess", reveal.mac.map(YouVsMacText.format), tint: tint) }
+                value("Your check-in", reveal.label.map(String.init), tint: .mint)
             }
-            Text(YouVsMacText.values(target: model.target, forecast: reveal.forecast, label: reveal.label, mac: reveal.mac))
-            if let winner = reveal.winner {
-                Text(winnerText(winner)).font(.headline)
-            } else if reveal.mac != nil {
-                Text(reveal.label == nil ? YouVsMacText.noTargetScore : YouVsMacText.noForecast).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(YouVsMacText.values(target: model.target, forecast: reveal.forecast, label: reveal.label, mac: reveal.mac))
+                    .font(.subheadline)
+                if let winner = reveal.winner {
+                    Text(winnerText(winner))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(tint.opacity(0.14), in: Capsule())
+                } else if reveal.mac != nil {
+                    Text(reveal.label == nil ? YouVsMacText.noTargetScore : YouVsMacText.noForecast)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tellsGlassCard()
         }
     }
 
@@ -356,11 +402,18 @@ struct YouVsMacView: View {
         }
     }
 
-    private func value(_ title: String, _ text: String?) -> some View {
-        VStack {
-            Text(text ?? "-").font(.largeTitle.bold())
-            Text(title).font(.caption).foregroundStyle(.secondary)
+    private func value(_ title: String, _ text: String?, tint: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(text ?? "-")
+                .font(.system(size: 32, weight: .bold, design: .rounded))
+                .foregroundStyle(text == nil ? Color.secondary : tint)
+                .monospacedDigit()
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity)
+        .tellsGlassCard(cornerRadius: 14, padding: 12, tint: tint)
         .accessibilityElement(children: .combine)
     }
 }
