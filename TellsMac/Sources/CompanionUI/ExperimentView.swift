@@ -229,7 +229,7 @@ struct ExperimentView: View {
             ForEach(days) { day in
                 VStack(spacing: 3) {
                     Image(systemName: symbol(day.mark))
-                        .foregroundStyle(day.mark == .done ? .green : (day.mark == .notDone ? .orange : .secondary))
+                        .foregroundStyle(day.mark == .done ? Color.primary : (day.mark == .notDone ? Color.secondary : Color.secondary.opacity(0.6)))
                     Text("\(day.number)").font(.caption2).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .ignore)

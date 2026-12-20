@@ -91,19 +91,25 @@ public final class RadialMenuModel {
     public private(set) var focusIndex = 0     // item 1 has the focus when the menu opens
     public private(set) var usedKeyboard = false
     public var hoveredID: String?
-    public let offsets: [CGPoint]
+    public var offsets: [CGPoint]
     /// Center of the ring in `RadialMenuView` coordinates (SwiftUI top-left origin).
     public var center: CGPoint
+    /// Hit area matching Sprout's current panel size so dragging Sprout works even while the menu is open.
+    public var companionSize: CGSize
 
     @ObservationIgnored public var onChoose: ((String) -> Void)?
     @ObservationIgnored public var onClose: (() -> Void)?
+    @ObservationIgnored public var onCompanionDragChanged: (() -> Void)?
+    @ObservationIgnored public var onCompanionDragEnded: (() -> Void)?
 
     public init(items: [RadialMenuItem], offsets: [CGPoint],
                 center: CGPoint = CGPoint(x: RadialMenuLayout.panelSize.width / 2,
-                                          y: RadialMenuLayout.panelSize.height / 2)) {
+                                          y: RadialMenuLayout.panelSize.height / 2),
+                companionSize: CGSize = CGSize(width: 96, height: 96)) {
         self.items = items
         self.offsets = offsets
         self.center = center
+        self.companionSize = companionSize
     }
 
     public var focusedItem: RadialMenuItem? { items.indices.contains(focusIndex) ? items[focusIndex] : nil }
@@ -149,6 +155,17 @@ struct RadialMenuView: View {
         ZStack {
             // A click anywhere else closes the menu. This includes the companion.
             Color.clear.contentShape(Rectangle()).onTapGesture { model.onClose?() }
+            // Dragging directly over Sprout moves both Sprout and the open menu together.
+            Color.clear
+                .frame(width: model.companionSize.width, height: model.companionSize.height)
+                .contentShape(Rectangle())
+                .position(center)
+                .onTapGesture { model.onClose?() }
+                .gesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { _ in model.onCompanionDragChanged?() }
+                        .onEnded { _ in model.onCompanionDragEnded?() }
+                )
             ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
                 itemView(item, index: index)
             }
@@ -177,14 +194,13 @@ struct RadialMenuView: View {
         let isFocused = index == model.focusIndex
         let isHovered = model.hoveredID == item.id
         let isHighlighted = isHovered || (model.usedKeyboard && isFocused)
-        let tint = TellsExperienceTheme.accent(for: item.id)
         let label = isHighlighted ? item.name : TellsExperienceTheme.shortLabel(for: item.id, fallback: item.name)
         let itemOffset = offset(for: index)
 
         return Button {
             model.choose(item.id)
         } label: {
-            itemContent(item: item, label: label, tint: tint, isFocused: isFocused,
+            itemContent(item: item, label: label, isFocused: isFocused,
                         isHighlighted: isHighlighted, offset: itemOffset)
         }
         .buttonStyle(.plain)
@@ -205,31 +221,27 @@ struct RadialMenuView: View {
     private func itemContent(
         item: RadialMenuItem,
         label: String,
-        tint: Color,
         isFocused: Bool,
         isHighlighted: Bool,
         offset: CGPoint
     ) -> some View {
         let orb = Image(systemName: item.glyph)
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(isHighlighted ? .white : tint)
+            .foregroundStyle(isHighlighted ? Color(nsColor: .windowBackgroundColor) : .primary)
             .frame(width: Self.orbSize, height: Self.orbSize)
             .background {
                 if isHighlighted {
-                    Circle().fill(tint)
+                    Circle().fill(Color.primary)
                 }
             }
-            .glassEffect(
-                isHighlighted ? .regular.tint(tint.opacity(0.65)).interactive() : .regular.tint(tint.opacity(0.14)).interactive(),
-                in: Circle()
-            )
+            .glassEffect(.regular.interactive(), in: Circle())
             .overlay(
                 Circle().strokeBorder(
-                    isHighlighted ? Color.white.opacity(0.75) : (isFocused ? tint.opacity(0.7) : Color.clear),
-                    lineWidth: isHighlighted ? 1.5 : 1.25
+                    Color.primary.opacity(isHighlighted ? 0.55 : (isFocused ? 0.35 : 0.14)),
+                    lineWidth: isHighlighted ? 1.5 : 1
                 )
             )
-            .shadow(color: isHighlighted ? tint.opacity(0.38) : .black.opacity(0.14), radius: isHighlighted ? 10 : 5, y: 2)
+            .shadow(color: .black.opacity(isHighlighted ? 0.24 : 0.12), radius: isHighlighted ? 8 : 5, y: 2)
 
         let caption = Text(label)
             .font(.system(size: 11, weight: isHighlighted ? .semibold : .medium))
@@ -238,11 +250,8 @@ struct RadialMenuView: View {
             .foregroundStyle(isHighlighted ? .primary : .secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 3.5)
-            .glassEffect(
-                isHighlighted ? .regular.tint(tint.opacity(0.22)) : .regular,
-                in: Capsule()
-            )
-            .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+            .glassEffect(.regular, in: Capsule())
+            .shadow(color: .black.opacity(0.1), radius: 4, y: 1)
 
         if abs(offset.x) <= 14 {
             // 12 o'clock and 6 o'clock items keep their labels centered outward vertically.
@@ -313,6 +322,8 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
     private let contextProvider: () -> InsightContext?
     private let panel = RadialMenuPanel()
     private var stateTask: Task<Void, Never>?
+    private var companionMoveObserver: (any NSObjectProtocol)?
+    private var dragState: (startMouse: NSPoint, startOrigin: NSPoint)?
     public private(set) var model: RadialMenuModel?
 
     /// The user chose an experience. The menu is already closed.
@@ -352,9 +363,11 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
         let offsets = RadialMenuLayout.offsets(count: experiences.count, companionCenter: center, bounds: bounds,
                                                radius: ringRadius)
         let items = experiences.map { RadialMenuItem(id: $0.id, name: $0.displayName, glyph: $0.glyph) }
-        let model = RadialMenuModel(items: items, offsets: offsets)
+        let model = RadialMenuModel(items: items, offsets: offsets, companionSize: frame.size)
         model.onChoose = { [weak self] id in self?.choose(id) }
         model.onClose = { [weak self] in self?.close() }
+        model.onCompanionDragChanged = { [weak self] in self?.handleCompanionDragChanged() }
+        model.onCompanionDragEnded = { [weak self] in self?.dragState = nil }
         self.model = model
 
         let size = RadialMenuView.side
@@ -365,8 +378,52 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
         panel.contentView = hosting
         panel.setFrame(targetFrame, display: false)
         panel.makeKeyAndOrderFront(nil)
+        observeCompanionMove()
         syncModelCenter()
         loadStates(into: model)
+    }
+
+    private func handleCompanionDragChanged() {
+        let mouse = NSEvent.mouseLocation
+        let start = dragState ?? (mouse, companion.panel.frame.origin)
+        dragState = start
+        let next = NSPoint(
+            x: start.startOrigin.x + (mouse.x - start.startMouse.x),
+            y: start.startOrigin.y + (mouse.y - start.startMouse.y)
+        )
+        companion.panel.setFrameOrigin(next)
+        companionDidMove()
+    }
+
+    private func observeCompanionMove() {
+        stopObservingCompanionMove()
+        companionMoveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification, object: companion.panel, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.companionDidMove() }
+        }
+    }
+
+    private func stopObservingCompanionMove() {
+        if let companionMoveObserver {
+            NotificationCenter.default.removeObserver(companionMoveObserver)
+            self.companionMoveObserver = nil
+        }
+    }
+
+    /// Moves the open radial menu and recalculates edge-arc offsets whenever Sprout moves.
+    func companionDidMove() {
+        guard let model else { return }
+        let frame = companion.panel.frame
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let bounds = (companion.panel.screen ?? NSScreen.main)?.visibleFrame
+        let ringRadius = max(92, frame.width / 2 + 44)
+        model.companionSize = frame.size
+        model.offsets = RadialMenuLayout.offsets(count: experiences.count, companionCenter: center, bounds: bounds,
+                                                 radius: ringRadius)
+        let size = RadialMenuView.side
+        panel.setFrameOrigin(NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
+        syncModelCenter()
     }
 
     private func syncModelCenter() {
@@ -382,6 +439,8 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
 
     public func close() {
         guard model != nil else { return }
+        stopObservingCompanionMove()
+        dragState = nil
         stateTask?.cancel()
         stateTask = nil
         model = nil

@@ -360,7 +360,7 @@ struct TypingSoundView: View {
                     .buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .tellsGlassCard(tint: .orange)
+            .tellsGlassCard()
         case .notOnThisMac:
             Text(TypingSoundText.noKeyboard).tellsGlassCard()
         case .loaded(let content):
@@ -387,7 +387,7 @@ struct TypingSoundView: View {
                         Text(TypingSoundText.referenceLine(target: model.target, day: reference.day.day, score: reference.score))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        timeline("Reference day", day: reference.day, marker: model.markerFraction(for: .reference), tint: .mint)
+                        timeline("Reference day", day: reference.day, marker: model.markerFraction(for: .reference), tint: .secondary)
                     }
                 } else {
                     Text(TypingSoundText.noReference)

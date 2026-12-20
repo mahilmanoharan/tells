@@ -369,9 +369,9 @@ struct YouVsMacView: View {
                 .tellsGlassCard()
             }
             HStack(spacing: 12) {
-                value("Your forecast", reveal.forecast.map(String.init), tint: .cyan)
-                if reveal.mac != nil { value("Mac guess", reveal.mac.map(YouVsMacText.format), tint: tint) }
-                value("Your check-in", reveal.label.map(String.init), tint: .mint)
+                value("Your forecast", reveal.forecast.map(String.init), tint: .primary)
+                if reveal.mac != nil { value("Mac guess", reveal.mac.map(YouVsMacText.format), tint: .primary) }
+                value("Your check-in", reveal.label.map(String.init), tint: .primary)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(YouVsMacText.values(target: model.target, forecast: reveal.forecast, label: reveal.label, mac: reveal.mac))

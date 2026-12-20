@@ -366,7 +366,7 @@ struct HapticWeekView: View {
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .glassEffect(.regular.tint(Color.orange.opacity(0.16)), in: Capsule())
+                    .glassEffect(.regular, in: Capsule())
             }
         }
     }

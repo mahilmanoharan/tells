@@ -247,6 +247,30 @@ struct RadialMenuControllerTests {
         menu.close()
         companion.setVisible(false)
     }
+
+    @Test func openMenuMovesWithCompanionWhenDragged() throws {
+        guard let area = NSScreen.main?.visibleFrame else { return }
+        let (menu, companion) = makeRig()
+        companion.setVisible(true)
+        let startOrigin = NSPoint(x: area.midX - 48, y: area.midY - 48)
+        companion.panel.setFrameOrigin(startOrigin)
+
+        menu.open()
+        let model = try #require(menu.model)
+        let movedOrigin = NSPoint(x: startOrigin.x + 120, y: startOrigin.y - 80)
+        companion.panel.setFrameOrigin(movedOrigin)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        let companionFrame = companion.panel.frame
+        let menuFrame = menu.menuPanel.frame
+        #expect(abs(menuFrame.midX - companionFrame.midX) < 0.01)
+        #expect(abs(menuFrame.midY - companionFrame.midY) < 0.01)
+        #expect(abs((menuFrame.minX + model.center.x) - companionFrame.midX) < 0.01)
+        #expect(abs((menuFrame.maxY - model.center.y) - companionFrame.midY) < 0.01)
+
+        menu.close()
+        companion.setVisible(false)
+    }
 }
 
 @MainActor

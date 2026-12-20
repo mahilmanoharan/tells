@@ -83,7 +83,7 @@ public struct CheckInView: View {
                     glyph: "leaf.circle.fill",
                     title: CheckInText.title,
                     subtitle: "Quick daily pulse · skip anything you like",
-                    tint: .mint
+                    tint: .primary
                 )
             }
 
@@ -102,11 +102,11 @@ public struct CheckInView: View {
                 if model.isSaved {
                     Label(CheckInText.saved, systemImage: "checkmark.circle.fill")
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(.secondary)
                 } else if model.saveFailed {
                     Label(CheckInText.failed, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.primary)
                 }
                 Spacer()
                 Button {
@@ -118,7 +118,7 @@ public struct CheckInView: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.mint)
+                .tint(.primary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!model.canSave)
                 .accessibilityIdentifier("tells.checkin.save")
@@ -128,34 +128,28 @@ public struct CheckInView: View {
         .frame(width: showsHeaderAndBackground ? 400 : nil)
         .background {
             if showsHeaderAndBackground {
-                TellsAmbientBackground(tint: .mint)
+                TellsAmbientBackground(tint: .primary)
             }
         }
     }
 
     private func itemCard(_ item: CheckInItem) -> some View {
-        let tint = tintColor(for: item)
         let score = model.scores[item]
         let anchors = scaleAnchors(for: item)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: symbol(for: item))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 22, height: 22)
-                    .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 Text(CheckInText.label(item))
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Text(score.map { "\($0) / 5" } ?? "Optional")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(score == nil ? Color.secondary : tint)
+                    .foregroundStyle(score == nil ? Color.secondary : Color.primary)
                     .monospacedDigit()
             }
 
             TellsScalePicker(
                 selected: score,
-                tint: tint,
+                tint: .primary,
                 accessibilityPrefix: CheckInText.label(item)
             ) { value in
                 model.select(value, for: item)
@@ -169,23 +163,7 @@ public struct CheckInView: View {
             .font(.caption2)
             .foregroundStyle(.tertiary)
         }
-        .tellsGlassCard(cornerRadius: 14, padding: 12, tint: score == nil ? nil : tint)
-    }
-
-    private func tintColor(for item: CheckInItem) -> Color {
-        switch item {
-        case .energy: .orange
-        case .mood: .mint
-        case .social: .cyan
-        }
-    }
-
-    private func symbol(for item: CheckInItem) -> String {
-        switch item {
-        case .energy: "bolt.fill"
-        case .mood: "sun.max.fill"
-        case .social: "person.2.fill"
-        }
+        .tellsGlassCard(cornerRadius: 14, padding: 12)
     }
 
     private func scaleAnchors(for item: CheckInItem) -> (low: String, high: String) {

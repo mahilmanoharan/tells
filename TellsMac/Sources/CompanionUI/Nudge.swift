@@ -423,7 +423,7 @@ struct NudgeView: View {
                     .buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .tellsGlassCard(tint: .orange)
+            .tellsGlassCard()
         case .notOnThisMac:
             Text(NudgeText.noKeyboard).tellsGlassCard()
         case .loaded(let days):

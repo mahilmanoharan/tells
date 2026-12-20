@@ -479,7 +479,7 @@ struct GhostRacerView: View {
                     .foregroundStyle(tint)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 8)
-                    .glassEffect(.regular.tint(tint.opacity(0.22)), in: Capsule())
+                    .glassEffect(.regular, in: Capsule())
                     .accessibilityLabel("Starting in \(remaining)")
                 Spacer()
             }
@@ -494,7 +494,7 @@ struct GhostRacerView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .tellsGlassCard(padding: 14, tint: tint)
+            .tellsGlassCard(padding: 14)
 
             TextField(GhostRacerText.typeHere, text: $fieldText)
                 .textFieldStyle(.roundedBorder)
@@ -525,7 +525,7 @@ struct GhostRacerView: View {
                     Text(GhostRacerText.yourTime(result.yourSeconds)).font(.headline)
                 }
                 .frame(maxWidth: .infinity)
-                .tellsGlassCard(padding: 10, tint: tint)
+                .tellsGlassCard(padding: 10)
                 if let ghost = result.ghostSeconds {
                     VStack(spacing: 2) {
                         Text(GhostRacerText.ghostTime(ghost)).font(.headline)
