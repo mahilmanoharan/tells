@@ -141,10 +141,6 @@ public struct CheckInView: View {
                 Text(CheckInText.label(item))
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                Text(score.map { "\($0) / 5" } ?? "Optional")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(score == nil ? Color.secondary : Color.primary)
-                    .monospacedDigit()
             }
 
             TellsScalePicker(

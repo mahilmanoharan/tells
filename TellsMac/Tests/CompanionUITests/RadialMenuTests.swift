@@ -30,7 +30,7 @@ struct RadialMenuLayoutTests {
     @Test func itemsAndGlyphsFollowTheDesignTable() {
         #expect(RadialMenuLayout.itemDiameter == 28 && RadialMenuLayout.radius == 76)
         let all = PlaceholderExperienceTable.rows
-        #expect(all.map(\.name) == ["You vs. your Mac", "Typing rhythm sound", "Ghost racer", "What-if sliders",
+        #expect(all.map(\.name) == ["You vs. your Mac", "Typing rhythm sound", "Typing pace test", "What-if sliders",
                                     "Haptic week", "Experiment", "In-the-moment nudge"])
         #expect(all.map(\.glyph) == ["questionmark.circle", "waveform", "keyboard", "slider.horizontal.3",
                                      "hand.point.up.left", "flask", "bell"])
@@ -246,6 +246,23 @@ struct RadialMenuControllerTests {
 
         menu.close()
         companion.setVisible(false)
+    }
+
+    @Test func bubbleLayoutKeepsAllOrbsAndLabelsInsideScreenBounds() {
+        let bounds = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let rightEdge = CGPoint(x: 1170, y: 400)
+        let layout = RadialMenuLayout.bubbleLayout(count: 7, companionCenter: rightEdge, bounds: bounds, radius: 92)
+        #expect(layout.offsets.count == 7 && layout.labelSides.count == 7)
+        #expect(layout.labelSides.allSatisfy { $0 != .right })
+        for (offset, side) in zip(layout.offsets, layout.labelSides) {
+            let x = rightEdge.x + offset.x
+            let y = rightEdge.y + offset.y
+            #expect(x >= bounds.minX + 10 && x <= bounds.maxX - 10)
+            #expect(y >= bounds.minY + 10 && y <= bounds.maxY - 10)
+            if side == .left {
+                #expect(x - 23 - 92 >= bounds.minX + 9.9)
+            }
+        }
     }
 
     @Test func openMenuMovesWithCompanionWhenDragged() throws {

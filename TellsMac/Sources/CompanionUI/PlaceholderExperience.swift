@@ -22,7 +22,7 @@ public final class PlaceholderExperience: InsightExperience {
         let table: [(String, String, String)] = [
             ("youVsMac", "You vs. your Mac", "questionmark.circle"),
             ("typingSound", "Typing rhythm sound", "waveform"),
-            ("ghostRacer", "Ghost racer", "keyboard"),
+            ("ghostRacer", "Typing pace test", "keyboard"),
             ("whatIf", "What-if sliders", "slider.horizontal.3"),
             ("hapticWeek", "Haptic week", "hand.point.up.left"),
             ("experiment", "Experiment", "flask"),

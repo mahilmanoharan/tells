@@ -10,7 +10,7 @@ enum TellsExperienceTheme {
         switch id {
         case "youVsMac": "You vs Mac"
         case "typingSound": "Rhythm"
-        case "ghostRacer": "Ghost Racer"
+        case "ghostRacer": "Pace Test"
         case "whatIf": "What-if"
         case "hapticWeek": "Haptic Week"
         case "experiment": "Experiment"
@@ -23,10 +23,10 @@ enum TellsExperienceTheme {
         switch id {
         case "youVsMac": "Compare your daily guess"
         case "typingSound": "Listen to your typing flow"
-        case "ghostRacer": "Race your reference pace"
+        case "ghostRacer": "Type a sentence against your usual pace"
         case "whatIf": "Explore how shifts predict energy"
-        case "hapticWeek": "Feel your past week"
-        case "experiment": "Test one routine change"
+        case "hapticWeek": "Spot and feel your lower-score days"
+        case "experiment": "Compare 7 days of a habit vs. last week"
         case "nudge": "Drift alerts and quiet hours"
         default: ""
         }

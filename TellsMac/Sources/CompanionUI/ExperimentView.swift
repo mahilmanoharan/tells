@@ -183,7 +183,14 @@ struct ExperimentView: View {
     private func chooseView(labeled: Int) -> some View {
         let tint = TellsExperienceTheme.accent(for: "experiment")
         return VStack(alignment: .leading, spacing: 10) {
-            Text(ExperimentText.intro).font(.subheadline).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                stepBadge("1", "Pick a habit")
+                stepBadge("2", "Run 7 days")
+                stepBadge("3", "Compare scores")
+            }
+            .tellsGlassCard(padding: 10)
+
+            Text(ExperimentText.intro).font(.caption).foregroundStyle(.secondary)
             VStack(spacing: 6) {
                 ForEach(ExperimentChange.allCases) { change in
                     let isSelected = model.selected == change
@@ -222,6 +229,20 @@ struct ExperimentView: View {
                 .tint(tint)
                 .disabled(model.selected == nil)
         }
+    }
+
+    private func stepBadge(_ number: String, _ label: String) -> some View {
+        HStack(spacing: 5) {
+            Text(number)
+                .font(.caption2.weight(.bold))
+                .frame(width: 16, height: 16)
+                .foregroundStyle(Color(nsColor: .windowBackgroundColor))
+                .background(Color.primary, in: Circle())
+            Text(label)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func marks(_ days: [ExperimentDay]) -> some View {

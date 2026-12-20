@@ -340,11 +340,14 @@ struct HapticWeekView: View {
             Text(HapticWeekText.explanation)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            Text("Hover or click any day to feel a gentle trackpad bump on lower-score days.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
             switch content.status {
             case .ready:
                 if let mean = content.mean {
                     Text(HapticWeekText.average(mean))
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
             case .notEnoughWeek(let have):
@@ -361,6 +364,18 @@ struct HapticWeekView: View {
             }
             strip(content)
                 .tellsGlassCard(padding: 12)
+            HStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    Capsule().fill(Color.primary.opacity(0.75)).frame(width: 14, height: 4)
+                    Text("1+ pt below average (1 bump)")
+                }
+                HStack(spacing: 4) {
+                    Capsule().fill(Color.primary).frame(width: 14, height: 8)
+                    Text("Lowest day (2 bumps)")
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
             if let line = model.selectedLine {
                 Text(line)
                     .font(.caption.weight(.medium))
@@ -393,21 +408,34 @@ struct HapticWeekView: View {
 
     private func column(_ day: HapticDay, index: Int) -> some View {
         let isSelected = index == model.selected
-        let tint = TellsExperienceTheme.accent(for: "hapticWeek")
+        let fillFraction = CGFloat(day.score ?? 0) / 5.0
         return VStack(spacing: 6) {
-            ZStack(alignment: .top) {
+            ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? tint.opacity(0.32) : Color.primary.opacity(0.06))
+                    .fill(isSelected ? Color.primary.opacity(0.14) : Color.primary.opacity(0.05))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(isSelected ? tint.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.25 : 0.75)
+                            .strokeBorder(isSelected ? Color.primary.opacity(0.45) : Color.primary.opacity(0.08),
+                                          lineWidth: isSelected ? 1.25 : 0.75)
                     )
-                if day.isLow {
-                    // The raised mark for a low day (the visual fallback).
-                    Capsule()
-                        .fill(day.isLowest ? tint : Color.primary.opacity(0.8))
-                        .frame(width: 24, height: day.isLowest ? 12 : 6)
-                        .padding(.top, 10)
+                if fillFraction > 0 {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(day.isLow ? Color.primary.opacity(0.32) : Color.primary.opacity(0.16))
+                        .frame(height: max(18, 96 * fillFraction))
+                        .padding(3)
+                }
+                VStack {
+                    if day.isLow {
+                        Capsule()
+                            .fill(Color.primary)
+                            .frame(width: 20, height: day.isLowest ? 8 : 4)
+                            .padding(.top, 8)
+                    }
+                    Spacer()
+                    Text(day.score.map(String.init) ?? "-")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(day.score == nil ? Color.secondary : Color.primary)
+                        .padding(.bottom, 8)
                 }
             }
             Text(String(day.weekday.prefix(3)))

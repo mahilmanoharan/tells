@@ -6,12 +6,12 @@ import TellsCore
 /// The text of "Ghost racer" (design/experiences.md Section 5).
 /// No medical words. "Predicts", not "causes" (design/experiences.md 1.1).
 public enum GhostRacerText {
-    public static let name = "Ghost racer"
+    public static let name = "Typing pace test"
     public static let practiceBanner = "Practice mode. The Mac guess comes from a test model."
     public static let unreadable = "Tells could not read your data. Try again later."
     public static let start = "Start"
-    public static let again = "Again"
-    public static let typeHere = "Type the sentence here"
+    public static let again = "Try again"
+    public static let typeHere = "Start typing to begin the timer..."
 
     public static func intro(target: String) -> String {
         "The ghost types at the rhythm of your highest \(target) week."
@@ -310,10 +310,15 @@ final class GhostRacerModel {
         round = .idle
     }
 
-    /// The text field sends its new text. It counts only while the race runs.
+    /// The text field sends its new text. Typing the first character starts the timer immediately.
     /// A change of more than one character at once (a paste) is ignored.
     func setTyped(_ text: String) {
-        guard !isStopped, round == .racing else { return }
+        guard !isStopped else { return }
+        if round == .idle, case .loaded = phase, text.count == 1 {
+            roundGeneration += 1
+            beginRace(roundGeneration: roundGeneration)
+        }
+        guard round == .racing else { return }
         guard text.count <= sentenceCount, abs(text.count - typed.count) <= 1 else { return }
         typed = text
         if text.count == sentenceCount { finishRound() }
@@ -459,15 +464,10 @@ struct GhostRacerView: View {
             sentenceCanvas(ghostPosition: nil)
                 .frame(maxWidth: .infinity)
                 .tellsGlassCard(padding: 14)
-            Button {
-                model.startRound()
-            } label: {
-                Label(GhostRacerText.start, systemImage: "flag.checkered")
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(tint)
+            typingField
+            Text("The timer starts automatically with your first key.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         case .countdown(let remaining):
             sentenceCanvas(ghostPosition: nil)
                 .frame(maxWidth: .infinity)
@@ -495,27 +495,7 @@ struct GhostRacerView: View {
             }
             .frame(maxWidth: .infinity)
             .tellsGlassCard(padding: 14)
-
-            TextField(GhostRacerText.typeHere, text: $fieldText)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-                .focused($fieldFocused)
-                .onAppear {
-                    fieldText = model.typed
-                    fieldFocused = true
-                }
-                .onChange(of: fieldText) { _, newValue in
-                    guard newValue != model.typed else { return }
-                    model.setTyped(newValue)
-                    if fieldText != model.typed {
-                        fieldText = model.typed
-                    }
-                }
-                .onChange(of: model.typed) { _, newValue in
-                    if fieldText != newValue {
-                        fieldText = newValue
-                    }
-                }
+            typingField
         case .finished(let result):
             sentenceCanvas(ghostPosition: nil)
                 .frame(maxWidth: .infinity)
@@ -531,17 +511,42 @@ struct GhostRacerView: View {
                         Text(GhostRacerText.ghostTime(ghost)).font(.headline)
                     }
                     .frame(maxWidth: .infinity)
-                    .tellsGlassCard(padding: 10, tint: .secondary)
+                    .tellsGlassCard(padding: 10)
                 }
             }
             Button {
                 model.again()
+                fieldText = ""
+                fieldFocused = true
             } label: {
                 Label(GhostRacerText.again, systemImage: "arrow.counterclockwise")
             }
             .buttonStyle(.borderedProminent)
             .tint(tint)
         }
+    }
+
+    private var typingField: some View {
+        TextField(GhostRacerText.typeHere, text: $fieldText)
+            .textFieldStyle(.roundedBorder)
+            .autocorrectionDisabled()
+            .focused($fieldFocused)
+            .onAppear {
+                fieldText = model.typed
+                fieldFocused = true
+            }
+            .onChange(of: fieldText) { _, newValue in
+                guard newValue != model.typed else { return }
+                model.setTyped(newValue)
+                if fieldText != model.typed {
+                    fieldText = model.typed
+                }
+            }
+            .onChange(of: model.typed) { _, newValue in
+                if fieldText != newValue {
+                    fieldText = newValue
+                }
+            }
     }
 
     private static let cell = CGSize(width: 12, height: 28)

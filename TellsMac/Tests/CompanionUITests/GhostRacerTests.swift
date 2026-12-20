@@ -124,7 +124,7 @@ struct GhostRacerTests {
     @Test func idAndOrderMatchSpecSection6() {
         let item = GhostRacerExperience()
         #expect(item.id == "ghostRacer")
-        #expect(item.displayName == "Ghost racer")
+        #expect(item.displayName == "Typing pace test")
         #expect(item.glyph == "keyboard")
         #expect(item.menuOrder == 3)
         #expect(PlaceholderExperience.all()[2].id == item.id)
@@ -357,14 +357,16 @@ struct GhostRacerTests {
         #expect(model.typed.count == 2)
     }
 
-    @Test func typingBeforeTheRaceOrAfterItChangesNothing() async throws {
+    @Test func typingDuringCountdownOrAfterFinishChangesNothing() async throws {
         let (model, _) = try await readyModel()
-        model.setTyped("T")
-        #expect(model.typed.isEmpty)
         model.startRound()
         model.setTyped("T")
         #expect(model.typed.isEmpty)
         await settleRound(model) { $0 == .racing }
+        for count in 1...model.sentenceCount { model.setTyped(String(model.sentence.prefix(count))) }
+        guard case .finished = model.round else { Issue.record("not finished"); return }
+        model.setTyped("T")
+        #expect(model.typed.isEmpty)
     }
 
     @Test func againShowsANewSentenceAndClearsTheRound() async throws {
@@ -456,6 +458,15 @@ struct GhostRacerTests {
         #expect(old.round == .idle)
         #expect(item.currentModel !== old)
         item.stop()
+    }
+
+    @Test func typingFirstCharacterStartsTimerWithoutStartButton() async throws {
+        let (model, _) = try await readyModel()
+        #expect(model.round == .idle)
+        model.setTyped("T")
+        #expect(model.round == .racing)
+        #expect(model.typed == "T")
+        model.stop()
     }
 
     @Test func setTypedRejectsPasteAndOverLengthWhileStayingSyncedAcrossReset() async throws {

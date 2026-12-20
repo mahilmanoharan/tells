@@ -33,6 +33,164 @@ public enum RadialMenuLayout {
         let rect = CGRect(x: center.x + offset.x - half, y: center.y + offset.y - half, width: itemDiameter, height: itemDiameter)
         return bounds.contains(rect)
     }
+
+    public enum LabelSide: Equatable, Sendable {
+        case left, right, top, bottom
+    }
+
+    /// Computes screen-safe orb offsets and outward label sides so neither icons nor labels leave `bounds`.
+    /// When Sprout moves near an edge or corner, items deflect inward like bubbles and separate cleanly.
+    public static func bubbleLayout(
+        count: Int,
+        companionCenter: CGPoint,
+        bounds: CGRect?,
+        radius: CGFloat = RadialMenuLayout.radius,
+        orbSize: CGFloat = 34,
+        estimatedLabelWidth: CGFloat = 92
+    ) -> (offsets: [CGPoint], labelSides: [LabelSide]) {
+        guard count > 0 else { return ([], []) }
+        let full = (0..<count).map { point(angle: Double($0) * 2 * .pi / Double(count), radius: radius) }
+        guard let bounds else {
+            let sides: [LabelSide] = full.map { offset in
+                if abs(offset.x) <= 14 { return offset.y >= 0 ? .top : .bottom }
+                return offset.x < 0 ? .left : .right
+            }
+            return (full, sides)
+        }
+
+        let safe = bounds.insetBy(dx: 10, dy: 10)
+        let pad = orbSize / 2 + 6
+        let fullFits = full.allSatisfy { offset in
+            let side: LabelSide = abs(offset.x) <= 14 ? (offset.y >= 0 ? .top : .bottom) : (offset.x < 0 ? .left : .right)
+            return itemRect(center: companionCenter, offset: offset, side: side, orbSize: orbSize, labelWidth: estimatedLabelWidth)
+                .containedIn(safe)
+        }
+
+        var working: [CGPoint]
+        if fullFits {
+            working = full
+        } else {
+            let toCenter = atan2(Double(safe.midX - companionCenter.x), Double(safe.midY - companionCenter.y))
+            if count == 1 {
+                working = [point(angle: toCenter, radius: radius)]
+            } else {
+                let step = Double.pi / Double(count - 1)
+                working = (0..<count).map { point(angle: toCenter - .pi / 2 + Double($0) * step, radius: radius) }
+            }
+        }
+
+        // First clamp orbs away from screen edges so they bounce cleanly inward.
+        let orbHalf = orbSize / 2
+        for index in working.indices {
+            working[index].x = min(max(working[index].x, safe.minX + orbHalf - companionCenter.x),
+                                   safe.maxX - orbHalf - companionCenter.x)
+            working[index].y = min(max(working[index].y, safe.minY + orbHalf - companionCenter.y),
+                                   safe.maxY - orbHalf - companionCenter.y)
+        }
+
+        // Gentle bubble repulsion passes keep deflected items separated.
+        let minDistance: CGFloat = 46
+        for _ in 0..<5 {
+            for i in 0..<working.count {
+                for j in (i + 1)..<working.count {
+                    let dx = working[j].x - working[i].x
+                    let dy = working[j].y - working[i].y
+                    let dist = hypot(dx, dy)
+                    if dist > 0.01 && dist < minDistance {
+                        let push = (minDistance - dist) / 2
+                        let nx = dx / dist, ny = dy / dist
+                        working[i].x -= nx * push
+                        working[i].y -= ny * push
+                        working[j].x += nx * push
+                        working[j].y += ny * push
+                    }
+                }
+            }
+            for index in working.indices {
+                working[index].x = min(max(working[index].x, safe.minX + orbHalf - companionCenter.x),
+                                       safe.maxX - orbHalf - companionCenter.x)
+                working[index].y = min(max(working[index].y, safe.minY + orbHalf - companionCenter.y),
+                                       safe.maxY - orbHalf - companionCenter.y)
+            }
+        }
+
+        // Pick the side for each label and clamp its full box inside `safe`.
+        var sides: [LabelSide] = []
+        for index in working.indices {
+            let offset = working[index]
+            let x = companionCenter.x + offset.x
+            let y = companionCenter.y + offset.y
+            var side: LabelSide
+            if abs(offset.x) <= 14 {
+                let halfLabel = estimatedLabelWidth / 2
+                if x - halfLabel < safe.minX {
+                    side = .right
+                } else if x + halfLabel > safe.maxX {
+                    side = .left
+                } else {
+                    side = offset.y >= 0 ? .top : .bottom
+                }
+            } else {
+                let wantsLeft = offset.x < 0
+                if wantsLeft && (x - pad - estimatedLabelWidth < safe.minX) {
+                    side = .right
+                } else if !wantsLeft && (x + pad + estimatedLabelWidth > safe.maxX) {
+                    side = .left
+                } else {
+                    side = wantsLeft ? .left : .right
+                }
+            }
+
+            // Final hard clamp so neither the orb nor its pill label can escape `safe`.
+            switch side {
+            case .left:
+                working[index].x = min(max(offset.x, safe.minX + pad + estimatedLabelWidth - companionCenter.x),
+                                       safe.maxX - orbHalf - companionCenter.x)
+                working[index].y = min(max(offset.y, safe.minY + orbHalf - companionCenter.y),
+                                       safe.maxY - orbHalf - companionCenter.y)
+            case .right:
+                working[index].x = min(max(offset.x, safe.minX + orbHalf - companionCenter.x),
+                                       safe.maxX - pad - estimatedLabelWidth - companionCenter.x)
+                working[index].y = min(max(offset.y, safe.minY + orbHalf - companionCenter.y),
+                                       safe.maxY - orbHalf - companionCenter.y)
+            case .top:
+                working[index].x = min(max(offset.x, safe.minX + estimatedLabelWidth / 2 - companionCenter.x),
+                                       safe.maxX - estimatedLabelWidth / 2 - companionCenter.x)
+                working[index].y = min(max(offset.y, safe.minY + orbHalf - companionCenter.y),
+                                       safe.maxY - 40 - companionCenter.y)
+            case .bottom:
+                working[index].x = min(max(offset.x, safe.minX + estimatedLabelWidth / 2 - companionCenter.x),
+                                       safe.maxX - estimatedLabelWidth / 2 - companionCenter.x)
+                working[index].y = min(max(offset.y, safe.minY + 40 - companionCenter.y),
+                                       safe.maxY - orbHalf - companionCenter.y)
+            }
+            sides.append(side)
+        }
+        return (working, sides)
+    }
+
+    private static func itemRect(center: CGPoint, offset: CGPoint, side: LabelSide, orbSize: CGFloat, labelWidth: CGFloat) -> CGRect {
+        let x = center.x + offset.x
+        let y = center.y + offset.y
+        let half = orbSize / 2
+        let gap: CGFloat = 6
+        switch side {
+        case .left:
+            return CGRect(x: x - half - gap - labelWidth, y: y - half, width: labelWidth + gap + orbSize, height: orbSize)
+        case .right:
+            return CGRect(x: x - half, y: y - half, width: orbSize + gap + labelWidth, height: orbSize)
+        case .top:
+            return CGRect(x: x - labelWidth / 2, y: y - half, width: labelWidth, height: half + 40)
+        case .bottom:
+            return CGRect(x: x - labelWidth / 2, y: y - 40, width: labelWidth, height: half + 40)
+        }
+    }
+}
+
+private extension CGRect {
+    func containedIn(_ outer: CGRect) -> Bool {
+        minX >= outer.minX && maxX <= outer.maxX && minY >= outer.minY && maxY <= outer.maxY
+    }
 }
 
 /// One menu item: an experience with its current state.
@@ -92,6 +250,7 @@ public final class RadialMenuModel {
     public private(set) var usedKeyboard = false
     public var hoveredID: String?
     public var offsets: [CGPoint]
+    public var labelSides: [RadialMenuLayout.LabelSide]
     /// Center of the ring in `RadialMenuView` coordinates (SwiftUI top-left origin).
     public var center: CGPoint
     /// Hit area matching Sprout's current panel size so dragging Sprout works even while the menu is open.
@@ -103,11 +262,13 @@ public final class RadialMenuModel {
     @ObservationIgnored public var onCompanionDragEnded: (() -> Void)?
 
     public init(items: [RadialMenuItem], offsets: [CGPoint],
+                labelSides: [RadialMenuLayout.LabelSide] = [],
                 center: CGPoint = CGPoint(x: RadialMenuLayout.panelSize.width / 2,
                                           y: RadialMenuLayout.panelSize.height / 2),
                 companionSize: CGSize = CGSize(width: 96, height: 96)) {
         self.items = items
         self.offsets = offsets
+        self.labelSides = labelSides
         self.center = center
         self.companionSize = companionSize
     }
@@ -196,18 +357,22 @@ struct RadialMenuView: View {
         let isHighlighted = isHovered || (model.usedKeyboard && isFocused)
         let label = isHighlighted ? item.name : TellsExperienceTheme.shortLabel(for: item.id, fallback: item.name)
         let itemOffset = offset(for: index)
+        let labelSide: RadialMenuLayout.LabelSide = model.labelSides.indices.contains(index)
+            ? model.labelSides[index]
+            : (abs(itemOffset.x) <= 14 ? (itemOffset.y >= 0 ? .top : .bottom) : (itemOffset.x < 0 ? .left : .right))
 
         return Button {
             model.choose(item.id)
         } label: {
             itemContent(item: item, label: label, isFocused: isFocused,
-                        isHighlighted: isHighlighted, offset: itemOffset)
+                        isHighlighted: isHighlighted, labelSide: labelSide)
         }
         .buttonStyle(.plain)
         .opacity(item.isDimmed ? 0.55 : 1)
         .scaleEffect(spread ? (isHighlighted ? 1.07 : 1) : 0.4)
         .opacity(spread ? 1 : 0)
         .position(position(of: index))
+        .animation(.spring(response: 0.36, dampingFraction: 0.56), value: itemOffset)
         .animation(.spring(response: 0.22, dampingFraction: 0.8), value: isHighlighted)
         .onHover { inside in
             if inside { model.hoveredID = item.id } else if model.hoveredID == item.id { model.hoveredID = nil }
@@ -223,7 +388,7 @@ struct RadialMenuView: View {
         label: String,
         isFocused: Bool,
         isHighlighted: Bool,
-        offset: CGPoint
+        labelSide: RadialMenuLayout.LabelSide
     ) -> some View {
         let orb = Image(systemName: item.glyph)
             .font(.system(size: 14, weight: .semibold))
@@ -253,15 +418,14 @@ struct RadialMenuView: View {
             .glassEffect(.regular, in: Capsule())
             .shadow(color: .black.opacity(0.1), radius: 4, y: 1)
 
-        if abs(offset.x) <= 14 {
-            // 12 o'clock and 6 o'clock items keep their labels centered outward vertically.
+        switch labelSide {
+        case .top, .bottom:
             ZStack {
                 orb
-                caption.offset(y: offset.y >= 0 ? -30 : 30)
+                caption.offset(y: labelSide == .top ? -30 : 30)
             }
-        } else {
-            // Side items float their label outward so labels never cover Sprout or neighbor pills.
-            let isLeft = offset.x < 0
+        case .left, .right:
+            let isLeft = labelSide == .left
             ZStack {
                 orb
                 HStack(spacing: 0) {
@@ -360,10 +524,11 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
         // DEFAULT: D-093
         let bounds = (companion.panel.screen ?? NSScreen.main)?.visibleFrame
         let ringRadius = max(92, frame.width / 2 + 44)
-        let offsets = RadialMenuLayout.offsets(count: experiences.count, companionCenter: center, bounds: bounds,
-                                               radius: ringRadius)
+        let layout = RadialMenuLayout.bubbleLayout(count: experiences.count, companionCenter: center,
+                                                   bounds: bounds, radius: ringRadius)
         let items = experiences.map { RadialMenuItem(id: $0.id, name: $0.displayName, glyph: $0.glyph) }
-        let model = RadialMenuModel(items: items, offsets: offsets, companionSize: frame.size)
+        let model = RadialMenuModel(items: items, offsets: layout.offsets,
+                                    labelSides: layout.labelSides, companionSize: frame.size)
         model.onChoose = { [weak self] id in self?.choose(id) }
         model.onClose = { [weak self] in self?.close() }
         model.onCompanionDragChanged = { [weak self] in self?.handleCompanionDragChanged() }
@@ -418,9 +583,11 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
         let center = CGPoint(x: frame.midX, y: frame.midY)
         let bounds = (companion.panel.screen ?? NSScreen.main)?.visibleFrame
         let ringRadius = max(92, frame.width / 2 + 44)
+        let layout = RadialMenuLayout.bubbleLayout(count: experiences.count, companionCenter: center,
+                                                   bounds: bounds, radius: ringRadius)
         model.companionSize = frame.size
-        model.offsets = RadialMenuLayout.offsets(count: experiences.count, companionCenter: center, bounds: bounds,
-                                                 radius: ringRadius)
+        model.offsets = layout.offsets
+        model.labelSides = layout.labelSides
         let size = RadialMenuView.side
         panel.setFrameOrigin(NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
         syncModelCenter()
