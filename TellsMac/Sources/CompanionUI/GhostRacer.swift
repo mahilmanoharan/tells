@@ -459,16 +459,26 @@ struct GhostRacerView: View {
 
     @ViewBuilder private var raceView: some View {
         let tint = TellsExperienceTheme.accent(for: "ghostRacer")
-        switch model.round {
-        case .idle:
-            sentenceCanvas(ghostPosition: nil)
-                .frame(maxWidth: .infinity)
-                .tellsGlassCard(padding: 14)
+        if model.round == .idle || model.round == .racing {
+            Group {
+                if model.round == .racing, model.rhythm != nil {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: model.ghostDone)) { _ in
+                        sentenceCanvas(ghostPosition: model.ghostPosition(elapsed: model.elapsed))
+                    }
+                } else {
+                    sentenceCanvas(ghostPosition: nil)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .tellsGlassCard(padding: 14)
+
+            // Keep one persistent TextField identity across `.idle` -> `.racing` so focus never drops on key 1.
             typingField
-            Text("The timer starts automatically with your first key.")
+
+            Text(model.round == .idle ? "The timer starts automatically with your first key." : " ")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-        case .countdown(let remaining):
+        } else if case .countdown(let remaining) = model.round {
             sentenceCanvas(ghostPosition: nil)
                 .frame(maxWidth: .infinity)
                 .tellsGlassCard(padding: 14)
@@ -483,20 +493,7 @@ struct GhostRacerView: View {
                     .accessibilityLabel("Starting in \(remaining)")
                 Spacer()
             }
-        case .racing:
-            Group {
-                if model.rhythm != nil {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: model.ghostDone)) { _ in
-                        sentenceCanvas(ghostPosition: model.ghostPosition(elapsed: model.elapsed))
-                    }
-                } else {
-                    sentenceCanvas(ghostPosition: nil)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .tellsGlassCard(padding: 14)
-            typingField
-        case .finished(let result):
+        } else if case .finished(let result) = model.round {
             sentenceCanvas(ghostPosition: nil)
                 .frame(maxWidth: .infinity)
                 .tellsGlassCard(padding: 14)

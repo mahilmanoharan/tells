@@ -276,17 +276,13 @@ private struct MenuBarPopoverView: View {
                 get: { model.isCompanionVisible },
                 set: { model.isCompanionVisible = $0 }
             )) {
-                HStack(spacing: 8) {
-                    Image(systemName: "leaf.fill")
-                        .foregroundStyle(.green)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Sprout on Desktop").font(.subheadline.weight(.medium))
-                        Text(model.isCompanionVisible
-                             ? "Click Sprout on screen for insights"
-                             : "Hidden from desktop")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Sprout on Desktop").font(.subheadline.weight(.medium))
+                    Text(model.isCompanionVisible
+                         ? "Click Sprout on screen for insights"
+                         : "Hidden from desktop")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
             }
             .toggleStyle(.switch)
@@ -342,13 +338,8 @@ private struct MenuBarPopoverView: View {
                 controller.closePopover()
                 model.showOnboarding()
             } label: {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(model.keyboardAvailability == .available ? Color.green : Color.orange)
-                        .frame(width: 6, height: 6)
-                    Text("Permissions")
-                }
-                .font(.caption)
+                Text("Permissions")
+                    .font(.caption)
             }
             .buttonStyle(.plain)
 

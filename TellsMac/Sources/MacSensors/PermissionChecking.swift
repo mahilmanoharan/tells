@@ -1,3 +1,4 @@
+import CoreGraphics
 import IOKit.hid
 import TellsCore
 
@@ -15,6 +16,7 @@ public struct SystemPermissions: PermissionChecking {
     public func status(of kind: PermissionKind) -> PermissionStatus {
         switch kind {
         case .inputMonitoring:
+            if CGPreflightListenEventAccess() { return .granted }
             switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
             case kIOHIDAccessTypeGranted: return .granted
             case kIOHIDAccessTypeDenied: return .denied
@@ -28,6 +30,7 @@ public struct SystemPermissions: PermissionChecking {
     public func request(_ kind: PermissionKind) {
         switch kind {
         case .inputMonitoring:
+            _ = CGRequestListenEventAccess()
             _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
         case .microphone, .bluetooth:
             break // TODO(P5.1): request the microphone and Bluetooth permission
