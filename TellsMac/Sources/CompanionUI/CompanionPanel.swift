@@ -183,6 +183,8 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
     let panel = CompanionPanel()
     private let defaults: UserDefaults
     private var hasPlacedPanel = false
+    private var visibilityGeneration = 0
+    private var spaceObserver: NotificationToken?
     public private(set) var size: CompanionSize
 
     public init(defaults: UserDefaults = .standard) {
@@ -191,6 +193,13 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
         super.init()
         panel.delegate = self
         applyPanelSize(size, recenter: false)
+        let workspace = NSWorkspace.shared.notificationCenter
+        let token = workspace.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fadeInOnSpaceChange() }
+        }
+        spaceObserver = NotificationToken(token: token, center: workspace)
     }
 
     /// Resizes the companion panel and saves the choice in `UserDefaults`.
@@ -244,15 +253,58 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
         return true
     }
 
-    public func setVisible(_ isVisible: Bool) {
+    public func setVisible(_ isVisible: Bool, animated: Bool = true) {
+        visibilityGeneration += 1
+        let generation = visibilityGeneration
+        let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
         if isVisible {
             placeOnFirstShow()
             panel.sceneView.setSuspendedByHost(false)
-            panel.orderFrontRegardless()
+            if !shouldAnimate {
+                panel.alphaValue = 1
+                panel.orderFrontRegardless()
+                return
+            }
+            if !panel.isVisible {
+                panel.alphaValue = 0
+                panel.orderFrontRegardless()
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.28
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+            }
         } else {
             savePosition()
-            panel.orderOut(nil)
-            panel.sceneView.setSuspendedByHost(true)
+            if !shouldAnimate || !panel.isVisible {
+                panel.orderOut(nil)
+                panel.alphaValue = 1
+                panel.sceneView.setSuspendedByHost(true)
+                return
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                panel.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.visibilityGeneration == generation else { return }
+                    self.panel.orderOut(nil)
+                    self.panel.alphaValue = 1
+                    self.panel.sceneView.setSuspendedByHost(true)
+                }
+            }
+        }
+    }
+
+    private func fadeInOnSpaceChange() {
+        guard panel.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        panel.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
         }
     }
 

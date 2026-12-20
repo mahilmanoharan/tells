@@ -268,6 +268,25 @@ struct RadialMenuControllerTests {
         for index in 1..<sortedY.count {
             #expect(sortedY[index] - sortedY[index - 1] >= 39.9)
         }
+
+        // All 4 screen corners keep every orb inside both screen bounds and `panelSize`.
+        let halfW = RadialMenuLayout.panelSize.width / 2
+        let halfH = RadialMenuLayout.panelSize.height / 2
+        let corners = [
+            CGPoint(x: 48, y: 48),
+            CGPoint(x: 1152, y: 48),
+            CGPoint(x: 48, y: 752),
+            CGPoint(x: 1152, y: 752),
+        ]
+        for corner in corners {
+            let cornerLayout = RadialMenuLayout.bubbleLayout(count: 7, companionCenter: corner, bounds: bounds, radius: 92)
+            for offset in cornerLayout.offsets {
+                #expect(abs(offset.x) + 17 <= halfW)
+                #expect(abs(offset.y) + 17 <= halfH)
+                #expect(corner.y + offset.y >= bounds.minY + 12)
+                #expect(corner.y + offset.y <= bounds.maxY - 12)
+            }
+        }
     }
 
     @Test func openMenuMovesWithCompanionWhenDragged() throws {

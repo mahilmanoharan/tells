@@ -20,7 +20,11 @@ targets:
     platform: macOS
     sources:
       - App/Sources
+      - path: App/Resources/Assets.xcassets
+        buildPhase: resources
       - path: App/Resources
+        excludes:
+          - Assets.xcassets
         buildPhase: none
     dependencies:
       - package: TellsCore
@@ -41,6 +45,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.tells.Tells # DEFAULT: D-016
         PRODUCT_NAME: Tells
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: App/Resources/Tells.entitlements # DEFAULT: D-017
         ENABLE_HARDENED_RUNTIME: YES # DEFAULT: D-017
         CODE_SIGN_STYLE: Manual

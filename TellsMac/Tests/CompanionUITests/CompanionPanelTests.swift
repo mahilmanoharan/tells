@@ -183,14 +183,14 @@ struct SproutSceneTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let place = NSPoint(x: area.minX + 120, y: area.minY + 140)
         let first = CompanionPanelController(defaults: defaults)
-        first.setVisible(true)
+        first.setVisible(true, animated: false)
         first.panel.setFrameOrigin(place)
-        first.setVisible(false)
+        first.setVisible(false, animated: false)
         #expect(!first.isShown)
         let second = CompanionPanelController(defaults: defaults)
-        second.setVisible(true)
+        second.setVisible(true, animated: false)
         #expect(second.panel.frame.origin == place)
-        second.setVisible(false)
+        second.setVisible(false, animated: false)
     }
 
     @Test func sizeChangesPanelFrameAndPersistsAcrossRestart() throws {

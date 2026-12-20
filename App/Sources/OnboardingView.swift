@@ -104,7 +104,7 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Refresh stale permission")
                 .font(.system(size: 12, weight: .semibold))
-            Text("1. Open Input Monitoring in System Settings.\n2. Select Tells and click - to remove the older entry.\n3. Click Reveal App below and add this copy with +.")
+            Text("1. Open Input Monitoring in System Settings.\n2. Select Tells and click - to remove the older entry.\n3. Click Reveal App below and add this copy with +.\n4. Quit and reopen Tells so macOS applies the grant.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

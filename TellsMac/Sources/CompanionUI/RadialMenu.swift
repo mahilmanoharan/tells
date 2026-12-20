@@ -7,7 +7,7 @@ import TellsCore
 public enum RadialMenuLayout {
     public static let itemDiameter: CGFloat = 28
     public static let radius: CGFloat = 76
-    public static let panelSize = CGSize(width: 580, height: 400)
+    public static let panelSize = CGSize(width: 600, height: 560)
 
     /// Item centers relative to the companion center. y points up (AppKit). Item 1 is at 12 o'clock,
     /// and the items follow clockwise. If an item would leave `bounds`, all items share a 180 degree arc
