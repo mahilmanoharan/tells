@@ -84,7 +84,10 @@ public enum RadialMenuLayout {
         let bowRadius = max(radius, 132)
         let orbHalf = orbSize / 2
 
-        if minHoriz <= minVert {
+        // A horizontal arc needs space for both end labels. Clamping its items separately
+        // near a corner puts several buttons in the same place. Turn the whole arc inward.
+        let horizontalReach = bowRadius + pad + estimatedLabelWidth
+        if minHoriz <= minVert || minHoriz < horizontalReach {
             // Left or right edge: smooth curved bow with even vertical separation (no overlapping pills).
             let side: LabelSide = distRight < distLeft ? .left : .right
             let xSign: CGFloat = side == .left ? -1 : 1
@@ -101,8 +104,9 @@ public enum RadialMenuLayout {
             var working: [CGPoint] = []
             for index in 0..<count {
                 let y = halfSpan - CGFloat(index) * spacing + yShift
-                let relativeY = y - yShift
-                let rawX = max(56, sqrt(max(0, bowRadius * bowRadius - relativeY * relativeY)))
+                // A shallow curve keeps the ends clear of Sprout even when shifted down or up.
+                let t = (y - yShift) / max(halfSpan, 1)
+                let rawX = radius + orbHalf - orbSize * t * t
                 var x = xSign * rawX
                 if side == .left {
                     x = max(x, safe.minX + pad + estimatedLabelWidth - companionCenter.x)

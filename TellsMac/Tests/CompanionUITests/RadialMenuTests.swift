@@ -55,6 +55,48 @@ struct RadialMenuLayoutTests {
         #expect(nearlyEqual(offsets[0].x, -76) && nearlyEqual(offsets[6].x, 76))
     }
 
+    @Test func cornerMenusKeepEveryIconAndExpandedLabelSeparate() {
+        let bounds = CGRect(x: -1440, y: 25, width: 1440, height: 875)
+        let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        let widths = PlaceholderExperienceTable.rows.map { row in
+            ceil((row.name as NSString).size(withAttributes: [.font: font]).width) + 16
+        }
+        for size in CompanionSize.allCases {
+            for dx in [CGFloat(0), 8, 24, 96] {
+                for dy in [CGFloat(0), 8, 32] {
+                    for right in [false, true] {
+                        for top in [false, true] {
+                            let half = size.side / 2
+                            let center = CGPoint(x: right ? bounds.maxX - half - dx : bounds.minX + half + dx,
+                                                 y: top ? bounds.maxY - half - dy : bounds.minY + half + dy)
+                            let layout = RadialMenuLayout.bubbleLayout(count: 7, companionCenter: center,
+                                                                       bounds: bounds, radius: max(92, half + 44))
+                            let panel = CGRect(origin: .zero, size: RadialMenuLayout.panelSize)
+                                .offsetBy(dx: center.x - 300, dy: center.y - 280)
+                            let sprout = CGRect(x: center.x - half, y: center.y - half, width: size.side, height: size.side)
+                            var previous = [CGRect]()
+                            for (index, offset) in layout.offsets.enumerated() {
+                                let x = center.x + offset.x
+                                let y = center.y + offset.y
+                                let reach = (23 + widths[index]) * 1.07
+                                let item = CGRect(x: right ? x - reach : x - 19, y: y - 19,
+                                                  width: reach + 19, height: 38)
+                                guard layout.labelSides[index] == (right ? .left : .right),
+                                      bounds.contains(item), panel.contains(item), !sprout.intersects(item),
+                                      previous.allSatisfy({ !$0.intersects(item) }) else {
+                                    Issue.record("Menu item \(index) does not fit at \(center) for \(size). Frame \(item)")
+                                    return
+                                }
+                                previous.append(item)
+                            }
+                            #expect(previous.count == 7)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test func noBoundsKeepsTheFullCircle() {
         let offsets = RadialMenuLayout.offsets(count: 7, companionCenter: .zero, bounds: nil)
         #expect(offsets.contains { $0.y < 0 })
