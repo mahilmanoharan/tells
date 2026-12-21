@@ -39,7 +39,7 @@ public enum RadialMenuLayout {
     }
 
     /// Computes screen-safe orb offsets and outward label sides so neither icons nor labels leave `bounds`
-    /// or overlap each other. Near left/right edges, items fan into a smooth curved bow with even vertical spacing.
+    /// or overlap each other. Near an edge, items fan into a smooth curved bow with even vertical spacing.
     public static func bubbleLayout(
         count: Int,
         companionCenter: CGPoint,
@@ -73,81 +73,33 @@ public enum RadialMenuLayout {
             return (full, sides)
         }
 
-        // Determine which edge(s) are closest so the whole menu deflects inward as one clean arc.
-        let distLeft = companionCenter.x - safe.minX
-        let distRight = safe.maxX - companionCenter.x
-        let distBottom = companionCenter.y - safe.minY
-        let distTop = safe.maxY - companionCenter.y
-        let minHoriz = min(distLeft, distRight)
-        let minVert = min(distBottom, distTop)
-
-        let bowRadius = max(radius, 132)
+        // Keep one row per item at any edge. A horizontal arc crowds adjacent labels
+        // when they expand on hover. Open the bow toward the side with more space.
+        let side: LabelSide = companionCenter.x > safe.midX ? .left : .right
+        let xSign: CGFloat = side == .left ? -1 : 1
         let orbHalf = orbSize / 2
+        let spacing = max(40, orbSize + 6)
+        let halfSpan = spacing * CGFloat(count - 1) / 2
+        let margin = halfSpan + orbHalf
+        let bowCenterY = min(max(companionCenter.y, safe.minY + margin), safe.maxY - margin)
+        let yShift = bowCenterY - companionCenter.y
 
-        // A horizontal arc needs space for both end labels. Clamping its items separately
-        // near a corner puts several buttons in the same place. Turn the whole arc inward.
-        let horizontalReach = bowRadius + pad + estimatedLabelWidth
-        if minHoriz <= minVert || minHoriz < horizontalReach {
-            // Left or right edge: smooth curved bow with even vertical separation (no overlapping pills).
-            let side: LabelSide = distRight < distLeft ? .left : .right
-            let xSign: CGFloat = side == .left ? -1 : 1
-            let spacing: CGFloat = max(40, orbSize + 6)
-            let halfSpan = spacing * CGFloat(count - 1) / 2
-
-            // Shift the bow's vertical center inward so top and bottom items stay inside `safe`.
-            let desiredMinY = companionCenter.y - halfSpan - orbHalf
-            let desiredMaxY = companionCenter.y + halfSpan + orbHalf
-            var yShift: CGFloat = 0
-            if desiredMinY < safe.minY { yShift = safe.minY - desiredMinY }
-            if desiredMaxY + yShift > safe.maxY { yShift -= (desiredMaxY + yShift - safe.maxY) }
-
-            var working: [CGPoint] = []
-            for index in 0..<count {
-                let y = halfSpan - CGFloat(index) * spacing + yShift
-                // A shallow curve keeps the ends clear of Sprout even when shifted down or up.
-                let t = (y - yShift) / max(halfSpan, 1)
-                let rawX = radius + orbHalf - orbSize * t * t
-                var x = xSign * rawX
-                if side == .left {
-                    x = max(x, safe.minX + pad + estimatedLabelWidth - companionCenter.x)
-                    x = min(x, safe.maxX - orbHalf - companionCenter.x)
-                } else {
-                    x = min(x, safe.maxX - pad - estimatedLabelWidth - companionCenter.x)
-                    x = max(x, safe.minX + orbHalf - companionCenter.x)
-                }
-                working.append(CGPoint(x: x, y: y))
+        let offsets = (0..<count).map { index -> CGPoint in
+            let y = halfSpan - CGFloat(index) * spacing
+            // A shallow curve keeps the ends clear of Sprout even when shifted down or up.
+            let t = y / max(halfSpan, 1)
+            let rawX = radius + orbHalf - orbSize * t * t
+            var x = xSign * rawX
+            if side == .left {
+                x = max(x, safe.minX + pad + estimatedLabelWidth - companionCenter.x)
+                x = min(x, safe.maxX - orbHalf - companionCenter.x)
+            } else {
+                x = min(x, safe.maxX - pad - estimatedLabelWidth - companionCenter.x)
+                x = max(x, safe.minX + orbHalf - companionCenter.x)
             }
-            return (working, Array(repeating: side, count: count))
-        } else {
-            // Top or bottom edge: horizontal bow pointing inward into the screen.
-            let isTop = distTop < distBottom
-            let ySign: CGFloat = isTop ? -1 : 1
-            let step = Double.pi * 0.78 / Double(max(1, count - 1))
-            let startAngle = -Double.pi * 0.39
-            let baseSide: LabelSide = isTop ? .bottom : .top
-
-            var working: [CGPoint] = []
-            var sides: [LabelSide] = []
-            for index in 0..<count {
-                let angle = startAngle + Double(index) * step
-                var x = bowRadius * CGFloat(sin(angle))
-                var y = ySign * max(52, bowRadius * CGFloat(cos(angle)))
-                let side: LabelSide = index == 0 ? .left : (index == count - 1 ? .right : baseSide)
-                if side == .left {
-                    x = max(x, safe.minX + pad + estimatedLabelWidth - companionCenter.x)
-                } else if side == .right {
-                    x = min(x, safe.maxX - pad - estimatedLabelWidth - companionCenter.x)
-                } else {
-                    x = min(max(x, safe.minX + estimatedLabelWidth / 2 - companionCenter.x),
-                            safe.maxX - estimatedLabelWidth / 2 - companionCenter.x)
-                }
-                y = min(max(y, safe.minY + (side == .bottom ? 40 : orbHalf) - companionCenter.y),
-                        safe.maxY - (side == .top ? 40 : orbHalf) - companionCenter.y)
-                working.append(CGPoint(x: x, y: y))
-                sides.append(side)
-            }
-            return (working, sides)
+            return CGPoint(x: x, y: y + yShift)
         }
+        return (offsets, Array(repeating: side, count: count))
     }
 
     private static func itemRect(center: CGPoint, offset: CGPoint, side: LabelSide, orbSize: CGFloat, labelWidth: CGFloat) -> CGRect {
@@ -512,7 +464,7 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
                                     labelSides: layout.labelSides, companionSize: frame.size)
         model.onChoose = { [weak self] id in self?.choose(id) }
         model.onClose = { [weak self] in self?.close() }
-        model.onCompanionDragChanged = { [weak self] in self?.handleCompanionDragChanged() }
+        model.onCompanionDragChanged = { [weak self] in self?.handleCompanionDragChanged(at: NSEvent.mouseLocation) }
         model.onCompanionDragEnded = { [weak self] in self?.dragState = nil }
         self.model = model
 
@@ -529,15 +481,14 @@ public final class RadialMenuController: NSObject, NSWindowDelegate {
         loadStates(into: model)
     }
 
-    private func handleCompanionDragChanged() {
-        let mouse = NSEvent.mouseLocation
+    func handleCompanionDragChanged(at mouse: NSPoint) {
         let start = dragState ?? (mouse, companion.panel.frame.origin)
         dragState = start
         let next = NSPoint(
             x: start.startOrigin.x + (mouse.x - start.startMouse.x),
             y: start.startOrigin.y + (mouse.y - start.startMouse.y)
         )
-        companion.panel.setFrameOrigin(next)
+        companion.panel.drag(to: next, cursor: mouse)
         companionDidMove()
     }
 

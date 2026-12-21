@@ -22,6 +22,73 @@ struct CompanionPanelTests {
         #expect(!panel.canBecomeMain)
     }
 
+    @Test func draggingAcrossScreensToEachCornerKeepsSproutReachable() throws {
+        let panel = CompanionPanel()
+        let main = try #require(NSScreen.main?.visibleFrame)
+        let start = NSPoint(x: main.midX.rounded(), y: main.midY.rounded())
+        let view = panel.sceneView
+        for size in CompanionSize.allCases {
+            let half = size.side / 2
+            panel.setFrame(NSRect(x: start.x - half, y: start.y - half, width: size.side, height: size.side),
+                           display: false)
+            for screen in NSScreen.screens {
+                let area = screen.visibleFrame
+                for x in [screen.frame.minX + 1, screen.frame.maxX - 1] {
+                    for y in [screen.frame.minY + 1, screen.frame.maxY - 1] {
+                        view.beginPress(atScreenPoint: start)
+                        view.continuePress(toScreenPoint: NSPoint(x: x, y: y))
+                        view.endPress()
+                        #expect(area.contains(panel.frame))
+
+                        view.beginPress(atScreenPoint: NSPoint(x: panel.frame.midX, y: panel.frame.midY))
+                        view.continuePress(toScreenPoint: start)
+                        view.endPress()
+                        #expect(panel.frame.midX == start.x && panel.frame.midY == start.y)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func restoreAndDisplayChangeRepairPartlyHiddenPositions() throws {
+        let area = try #require(NSScreen.main?.visibleFrame)
+        let suite = "tells.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = CompanionPanelController.positionKey
+        defaults.set(NSStringFromPoint(NSPoint(x: area.midX, y: area.maxY - 8)), forKey: key)
+        let controller = CompanionPanelController(defaults: defaults)
+        controller.setVisible(true, animated: false)
+        defer { controller.setVisible(false, animated: false) }
+        let panel = controller.panel
+        #expect(panel.frame.maxY == area.maxY)
+        #expect(defaults.string(forKey: key) == NSStringFromPoint(panel.frame.origin))
+
+        panel.setFrameOrigin(NSPoint(x: area.midX, y: area.minY - 40))
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+        #expect(panel.frame.minY == area.minY)
+        #expect(defaults.string(forKey: key) == NSStringFromPoint(panel.frame.origin))
+    }
+
+    @Test func disconnectedDisplayAndManualResetUseTheSameDefaultPosition() throws {
+        let area = try #require(NSScreen.main?.visibleFrame)
+        let suite = "tells.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = CompanionPanelController.positionKey
+        defaults.set(NSStringFromPoint(NSPoint(x: -100_000, y: -100_000)), forKey: key)
+        let controller = CompanionPanelController(defaults: defaults)
+        controller.setVisible(true, animated: false)
+        defer { controller.setVisible(false, animated: false) }
+        let panel = controller.panel
+        let initial = panel.frame
+        #expect(initial.maxX == area.maxX - 24 && initial.minY == area.minY + 24)
+        panel.setFrameOrigin(NSPoint(x: area.midX, y: area.midY))
+        controller.resetPosition()
+        #expect(panel.frame == initial)
+        #expect(defaults.string(forKey: key) == NSStringFromPoint(initial.origin))
+    }
+
     @Test func sceneViewReleasesOcclusionObserverOnDeallocation() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 96, height: 96),

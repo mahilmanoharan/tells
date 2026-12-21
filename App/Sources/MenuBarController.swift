@@ -311,6 +311,13 @@ private struct MenuBarPopoverView: View {
                 .controlSize(.small)
                 .frame(width: 175)
             }
+
+            Button("Reset Position") {
+                controller.closePopover()
+                model.resetCompanionPosition()
+            }
+            .controlSize(.small)
+            .help("Show Sprout at the lower-right corner of the main display.")
         }
     }
 

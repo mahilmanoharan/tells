@@ -60,6 +60,7 @@ final class AppModel {
 
     /// The app sets this to show or hide the companion panel.
     @ObservationIgnored var onCompanionVisibilityChange: ((Bool) -> Void)?
+    @ObservationIgnored var onResetCompanionPosition: (() -> Void)?
     /// The app sets this to resize the companion panel.
     @ObservationIgnored var onCompanionSizeChange: ((CompanionSize) -> Void)?
 
@@ -559,6 +560,12 @@ final class AppModel {
 
     func toggleCompanion() {
         isCompanionVisible.toggle()
+    }
+
+    // DEFAULT: D-115
+    func resetCompanionPosition() {
+        if !isCompanionVisible { isCompanionVisible = true }
+        onResetCompanionPosition?()
     }
 
     func setCompanionSize(_ size: CompanionSize) {

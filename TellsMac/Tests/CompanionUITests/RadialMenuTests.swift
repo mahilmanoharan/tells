@@ -55,20 +55,21 @@ struct RadialMenuLayoutTests {
         #expect(nearlyEqual(offsets[0].x, -76) && nearlyEqual(offsets[6].x, 76))
     }
 
-    @Test func cornerMenusKeepEveryIconAndExpandedLabelSeparate() {
+    @Test func edgeMenusKeepEveryIconAndExpandedLabelSeparate() {
         let bounds = CGRect(x: -1440, y: 25, width: 1440, height: 875)
         let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
         let widths = PlaceholderExperienceTable.rows.map { row in
             ceil((row.name as NSString).size(withAttributes: [.font: font]).width) + 16
         }
         for size in CompanionSize.allCases {
-            for dx in [CGFloat(0), 8, 24, 96] {
+            let half = size.side / 2
+            for dx in [CGFloat(0), 8, 24, 96, 320, 500, bounds.width / 2 - half] {
                 for dy in [CGFloat(0), 8, 32] {
                     for right in [false, true] {
                         for top in [false, true] {
-                            let half = size.side / 2
                             let center = CGPoint(x: right ? bounds.maxX - half - dx : bounds.minX + half + dx,
                                                  y: top ? bounds.maxY - half - dy : bounds.minY + half + dy)
+                            let opensLeft = center.x > bounds.midX
                             let layout = RadialMenuLayout.bubbleLayout(count: 7, companionCenter: center,
                                                                        bounds: bounds, radius: max(92, half + 44))
                             let panel = CGRect(origin: .zero, size: RadialMenuLayout.panelSize)
@@ -79,9 +80,9 @@ struct RadialMenuLayoutTests {
                                 let x = center.x + offset.x
                                 let y = center.y + offset.y
                                 let reach = (23 + widths[index]) * 1.07
-                                let item = CGRect(x: right ? x - reach : x - 19, y: y - 19,
+                                let item = CGRect(x: opensLeft ? x - reach : x - 19, y: y - 19,
                                                   width: reach + 19, height: 38)
-                                guard layout.labelSides[index] == (right ? .left : .right),
+                                guard layout.labelSides[index] == (opensLeft ? .left : .right),
                                       bounds.contains(item), panel.contains(item), !sprout.intersects(item),
                                       previous.allSatisfy({ !$0.intersects(item) }) else {
                                     Issue.record("Menu item \(index) does not fit at \(center) for \(size). Frame \(item)")
@@ -95,6 +96,12 @@ struct RadialMenuLayoutTests {
                 }
             }
         }
+    }
+
+    @Test func bubbleLayoutKeepsTheCircleAwayFromEdges() {
+        let layout = RadialMenuLayout.bubbleLayout(count: 7, companionCenter: middle, bounds: screen, radius: 92)
+        #expect(layout.offsets.allSatisfy { nearlyEqual(hypot($0.x, $0.y), 92) })
+        #expect(layout.labelSides == [.top, .right, .right, .right, .left, .left, .left])
     }
 
     @Test func noBoundsKeepsTheFullCircle() {
@@ -331,6 +338,31 @@ struct RadialMenuControllerTests {
         }
     }
 
+    @Test func dragWithMenuOpenStopsAtMenuBarAndCanMoveBackDown() throws {
+        guard let area = NSScreen.main?.visibleFrame else { return }
+        let (menu, companion) = makeRig()
+        companion.setVisible(true)
+        defer {
+            menu.close()
+            companion.setVisible(false)
+        }
+        let half = companion.panel.frame.width / 2
+        companion.panel.setFrameOrigin(NSPoint(x: area.midX - half, y: area.midY - half))
+        menu.open()
+        let model = try #require(menu.model)
+        let start = NSPoint(x: companion.panel.frame.midX, y: companion.panel.frame.midY)
+        menu.handleCompanionDragChanged(at: start)
+        menu.handleCompanionDragChanged(at: NSPoint(x: start.x, y: area.maxY - 1))
+        #expect(nearlyEqual(companion.panel.frame.maxY, area.maxY))
+        #expect(nearlyEqual(menu.menuPanel.frame.midY, companion.panel.frame.midY))
+        #expect(Set(model.labelSides).count == 1)
+
+        menu.handleCompanionDragChanged(at: start)
+        #expect(nearlyEqual(companion.panel.frame.midY, start.y))
+        #expect(nearlyEqual(menu.menuPanel.frame.midY, start.y))
+        #expect(model.labelSides.first == .top)
+    }
+
     @Test func openMenuMovesWithCompanionWhenDragged() throws {
         guard let area = NSScreen.main?.visibleFrame else { return }
         let (menu, companion) = makeRig()
@@ -371,12 +403,14 @@ struct CompanionClickTests {
     }
 
     @Test func aDragMovesThePanelAndIsNotAClick() {
+        guard let area = NSScreen.main?.visibleFrame else { return }
         let panel = CompanionPanel()
+        panel.setFrameOrigin(NSPoint(x: area.midX - panel.frame.width / 2, y: area.midY - panel.frame.height / 2))
         var clicks = 0
         panel.sceneView.onClick = { clicks += 1 }
         let start = panel.frame.origin
-        panel.sceneView.beginPress(atScreenPoint: NSPoint(x: 100, y: 100))
-        panel.sceneView.continuePress(toScreenPoint: NSPoint(x: 140, y: 90))
+        panel.sceneView.beginPress(atScreenPoint: NSPoint(x: area.midX, y: area.midY))
+        panel.sceneView.continuePress(toScreenPoint: NSPoint(x: area.midX + 40, y: area.midY - 10))
         panel.sceneView.endPress()
         #expect(clicks == 0)
         #expect(panel.frame.origin == NSPoint(x: start.x + 40, y: start.y - 10))

@@ -71,6 +71,10 @@ final class TellsApp {
             menu?.close()
             panel?.setSize(size)
         }
+        model.onResetCompanionPosition = { [weak panel, weak menu] in
+            menu?.close()
+            panel?.resetPosition()
+        }
         model.onCompanionStateChange = { [weak panel] state in panel?.setState(state) }
         model.onNudgeNotice = { [weak panel] in panel?.playNotice() ?? false }
         panel.setVisible(model.isCompanionVisible)

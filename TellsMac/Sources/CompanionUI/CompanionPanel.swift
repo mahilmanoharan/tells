@@ -52,6 +52,20 @@ public final class CompanionPanel: NSPanel {
 
     override public var canBecomeKey: Bool { false }
     override public var canBecomeMain: Bool { false }
+
+    /// Use the display under the pointer, including its menu bar and Dock, to allow crossing displays.
+    func drag(to origin: NSPoint, cursor: NSPoint) {
+        let target = NSScreen.screens.first { $0.frame.contains(cursor) } ?? screen ?? NSScreen.main
+        guard let area = target?.visibleFrame else { return }
+        setFrameOrigin(NSRect(origin: origin, size: frame.size).originInside(area))
+    }
+}
+
+private extension NSRect {
+    func originInside(_ area: NSRect) -> NSPoint {
+        NSPoint(x: max(area.minX, min(minX, area.maxX - width)),
+                y: max(area.minY, min(minY, area.maxY - height)))
+    }
 }
 
 private final class NotificationToken: @unchecked Sendable {
@@ -149,8 +163,8 @@ final class CompanionSKView: SKView {
         let dx = point.x - current.startMouse.x, dy = point.y - current.startMouse.y
         if !current.isDrag, hypot(dx, dy) >= Self.dragThreshold { current.isDrag = true }
         press = current
-        if current.isDrag {
-            window?.setFrameOrigin(NSPoint(x: current.startOrigin.x + dx, y: current.startOrigin.y + dy))
+        if current.isDrag, let panel = window as? CompanionPanel {
+            panel.drag(to: NSPoint(x: current.startOrigin.x + dx, y: current.startOrigin.y + dy), cursor: point)
         }
     }
 
@@ -185,6 +199,7 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
     private var hasPlacedPanel = false
     private var visibilityGeneration = 0
     private var spaceObserver: NotificationToken?
+    private var screenObserver: NotificationToken?
     public private(set) var size: CompanionSize
 
     public init(defaults: UserDefaults = .standard) {
@@ -200,6 +215,14 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
             MainActor.assumeIsolated { self?.fadeInOnSpaceChange() }
         }
         spaceObserver = NotificationToken(token: token, center: workspace)
+        screenObserver = NotificationToken(token: NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.hasPlacedPanel else { return }
+                self.placePanel(at: self.panel.frame.origin)
+            }
+        })
     }
 
     /// Resizes the companion panel and saves the choice in `UserDefaults`.
@@ -216,8 +239,7 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
             let center = NSPoint(x: frame.midX, y: frame.midY)
             frame = NSRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
             if let screen = (panel.screen ?? NSScreen.main)?.visibleFrame {
-                frame.origin.x = min(max(frame.origin.x, screen.minX), max(screen.minX, screen.maxX - side))
-                frame.origin.y = min(max(frame.origin.y, screen.minY), max(screen.minY, screen.maxY - side))
+                frame.origin = frame.originInside(screen)
             }
         } else {
             frame.size = NSSize(width: side, height: side)
@@ -259,7 +281,9 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
         let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         if isVisible {
-            placeOnFirstShow()
+            if !hasPlacedPanel {
+                placePanel(at: defaults.string(forKey: Self.positionKey).map(NSPointFromString))
+            }
             panel.sceneView.setSuspendedByHost(false)
             if !shouldAnimate {
                 panel.alphaValue = 1
@@ -317,23 +341,24 @@ public final class CompanionPanelController: NSObject, NSWindowDelegate {
         defaults.set(NSStringFromPoint(panel.frame.origin), forKey: Self.positionKey)
     }
 
-    // DEFAULT: D-084, D-085
-    private func placeOnFirstShow() {
-        guard !hasPlacedPanel else { return }
-        if let saved = savedOrigin() {
-            panel.setFrameOrigin(saved)
-        } else if let area = NSScreen.main?.visibleFrame {
-            let margin: CGFloat = 24 // DEFAULT: D-057
-            panel.setFrameOrigin(NSPoint(x: area.maxX - panel.frame.width - margin, y: area.minY + margin))
-        }
-        hasPlacedPanel = true
+    /// Return Sprout to the default location on the main display.
+    // DEFAULT: D-115
+    public func resetPosition() {
+        placePanel(at: nil)
     }
 
-    /// The saved origin, only if the panel would still be on a screen.
-    private func savedOrigin() -> NSPoint? {
-        guard let text = defaults.string(forKey: Self.positionKey) else { return nil }
-        let origin = NSPointFromString(text)
-        let frame = NSRect(origin: origin, size: panel.frame.size)
-        return NSScreen.screens.contains { $0.visibleFrame.intersects(frame) } ? origin : nil
+    // DEFAULT: D-084
+    private func placePanel(at origin: NSPoint?) {
+        if let frame = origin.map({ NSRect(origin: $0, size: panel.frame.size) }),
+           let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(frame) }) {
+            panel.setFrameOrigin(frame.originInside(screen.visibleFrame))
+        } else if let area = NSScreen.main?.visibleFrame {
+            let margin: CGFloat = 24 // DEFAULT: D-057
+            var frame = panel.frame
+            frame.origin = NSPoint(x: area.maxX - frame.width - margin, y: area.minY + margin)
+            panel.setFrameOrigin(frame.originInside(area))
+        } else { return }
+        hasPlacedPanel = true
+        savePosition()
     }
 }

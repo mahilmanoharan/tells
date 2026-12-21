@@ -25,6 +25,20 @@ struct MenuBarControllerTests {
         #expect(!menu.hasPopoverContent)
     }
 
+    @Test func resetPositionShowsSproutAndRestoresItEvenWhenAlreadyVisible() {
+        let model = AppModel()
+        var resets = 0
+        model.onResetCompanionPosition = {
+            #expect(model.isCompanionVisible)
+            resets += 1
+        }
+        #expect(!model.isCompanionVisible)
+        model.resetCompanionPosition()
+        model.resetCompanionPosition()
+        #expect(resets == 2)
+        #expect(model.isCompanionVisible)
+    }
+
     @Test func statusSummaryReflectsPermissionsAndPause() {
         let (menu, model) = controller()
         model.store = InMemoryFeatureStore()
