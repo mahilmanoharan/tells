@@ -1,8 +1,10 @@
 # Tells
 
-A little plant named Sprout lives on your Mac's desktop. Tells watches *how* you use your Mac (typing rhythm, idle gaps, app switching) and never *what* you do. Over time a personal model learns your patterns, and Sprout shows you what it noticed.
+A little plant named Sprout lives on your Mac's desktop. Tells watches *how* you use your Mac (typing rhythm, idle gaps, app switching) and never *what* you do. Sprout compares recent activity with earlier periods. The energy estimate still uses a practice formula.
 
 Everything stays on your Mac. No keys, no text, no URLs, no window titles, no network.
+
+[Follow a click, a key press and a five-minute period through the code](design/how-tells-works.md).
 
 ## Where it's at
 
@@ -18,10 +20,15 @@ Everything stays on your Mac. No keys, no text, no URLs, no window titles, no ne
 
 **Latest:** last screen done: "In-the-moment nudge". When your typing rhythm drifts from your usual, Sprout changes its look and does a short wiggle, at most once an hour. The screen has an on/off switch, a sensitivity setting, quiet hours and a timeline of today's drift. That is all 7 screens.
 
+## Find Sprout
+
+Open the leaf menu and select **Reset Position**. Sprout appears at the lower right of the main display. Near a screen edge, the menu shows one item per row.
+
 ## Collection and privacy
 
 Select **Start Collection** to start the sensors. This step also applies when you first update from a version without this setting. If you select **Not now**, use **Set up** in the leaf menu later.
 
+- Select **Check** to see the current permission and the next step. **Reveal App** locates this copy if macOS needs permission.
 - Input Monitoring is optional. Without it, Tells can still measure Mac activity and changes of app category after you start collection.
 - Use the leaf menu to check the active sensors and the end time of the last saved period. A pause stays in effect after a restart.
 - Use **Daily Check-in** to edit today's scores. If the date changes, reopen the form.
