@@ -19,23 +19,28 @@ bash scripts/test.sh --tsan
 echo "=== 4/4 Build and launch Tells.app preview ==="
 build_log=.build/test-logs/Tells_preview_build.log
 mkdir -p .build/test-logs
-xcodebuild build -project Tells.xcodeproj -scheme Tells -destination 'platform=macOS' >"$build_log" 2>&1
-app_dir=$(xcodebuild -project Tells.xcodeproj -scheme Tells -destination 'platform=macOS' -showBuildSettings 2>/dev/null \
-  | awk -F' = ' '/BUILT_PRODUCTS_DIR =/{print $2; exit}')
-app_path="$app_dir/Tells.app"
-if [ ! -d "$app_path" ]; then
-  echo "FAIL  Preview binary not found at $app_path" >&2
-  exit 1
-fi
+# DEFAULT: D-116. Give the preview its own sandbox and temporary build folder.
+build_dir=$(mktemp -d "$PWD/.build/preview.XXXXXX")
+preview_pid=
+cleanup_preview() {
+  if [[ -n "$preview_pid" ]]; then
+    kill "$preview_pid" 2>/dev/null || true
+    wait "$preview_pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$build_dir"
+}
+trap cleanup_preview EXIT
 
-pkill -x Tells >/dev/null 2>&1 || true
-sleep 0.5
-open "$app_path"
+xcodebuild build -project Tells.xcodeproj -scheme Tells -destination 'platform=macOS' \
+  -configuration Debug -derivedDataPath "$build_dir" PRODUCT_BUNDLE_IDENTIFIER=dev.tells.Verification \
+  >"$build_log" 2>&1
+
+# Launch the executable directly so we can check and stop only this child.
+"$build_dir/Build/Products/Debug/Tells.app/Contents/MacOS/Tells" &
+preview_pid=$!
 sleep 1
-if pgrep -x Tells >/dev/null 2>&1; then
-  pid=$(pgrep -x Tells | head -n 1)
-  echo "PASS  Tells.app preview running (PID $pid, path: $app_path)"
-else
-  echo "FAIL  Tells.app failed to stay running after launch" >&2
+if ! kill -0 "$preview_pid" 2>/dev/null; then
+  echo "FAIL  Tells.app preview exited during startup" >&2
   exit 1
 fi
+echo "PASS  Tells.app preview started (PID $preview_pid)"

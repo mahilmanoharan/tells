@@ -38,8 +38,15 @@ run_step "lint" bash scripts/lint.sh
 run_step "xcodegen" xcodegen generate
 run_step "TellsCore tests" swift test --package-path TellsCore ${swift_flags[@]+"${swift_flags[@]}"}
 run_step "TellsMac tests" swift test --package-path TellsMac ${swift_flags[@]+"${swift_flags[@]}"}
-run_step "Tells app tests" xcodebuild test -project Tells.xcodeproj -scheme Tells \
-  -destination 'platform=macOS' ${xcode_flags[@]+"${xcode_flags[@]}"}
+# DEFAULT: D-116. Keep the test host out of the user's Xcode products.
+test_app() (
+  local build_dir
+  build_dir=$(mktemp -d "$PWD/.build/test-app.XXXXXX") || return 1
+  trap 'rm -rf -- "$build_dir"' EXIT
+  xcodebuild test -project Tells.xcodeproj -scheme Tells -destination 'platform=macOS' \
+    -derivedDataPath "$build_dir" "$@"
+)
+run_step "Tells app tests" test_app ${xcode_flags[@]+"${xcode_flags[@]}"}
 if [ "$tsan" = 1 ]; then
   echo "SKIP  TellsCore iOS build (not run with --tsan)"
 else

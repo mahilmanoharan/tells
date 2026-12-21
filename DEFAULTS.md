@@ -120,3 +120,4 @@ Type: `two-way` (easy to change later) or `one-way` (difficult to change later).
 | D-113 | Check-in edits | Load the saved scores. Confirm removal. If the day changes, require a new form. | Save the old form | Protect earlier scores. | two-way | |
 | D-114 | Background write failure | Try a failed save or cleanup one more time. Show an error if it fails again. | Discard the result immediately | A temporary error can stop a save. | two-way | |
 | D-115 | Reset Position | Show Sprout at the lower right of the main display. Keep the current size. | Keep Sprout hidden when hidden | A single action recovers Sprout after a display change. | two-way | |
+| D-116 | Test and preview builds | Use temporary build folders. Give the preview a separate app ID. Stop only the preview and remove the temporary builds on exit. | Keep test builds in Xcode products | Keep the installed app running and prevent duplicate apps in search results. | two-way | |

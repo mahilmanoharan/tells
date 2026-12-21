@@ -36,7 +36,13 @@ Select **Start Collection** to start the sensors. This step also applies when yo
 
 The next project checks are the 72-hour run and 14 days of check-ins. The current energy estimate uses a practice formula.
 
-## Run it
+## Run Tells
+
+For daily use, open the installed Tells app in Applications. If you need to check the copy, select **Permissions** in the leaf menu. Use **Check** and then **Reveal App** when access is missing.
+
+## Build and test from source
+
+Xcode creates a development copy of Tells when you run the scheme. Quit the installed app before you run that copy.
 
 ```sh
 brew install xcodegen
@@ -44,7 +50,10 @@ xcodegen generate
 open Tells.xcodeproj      # run the Tells scheme
 ```
 
-Tests: `scripts/test.sh` (it prints PASS or FAIL at the end).
+- Run `scripts/test.sh` for the test suite and the iOS build check.
+- Run `scripts/verify.sh` to include Thread Sanitizer and a brief launch check. The preview has a separate app ID. The script stops only its own preview.
+
+Both scripts remove their temporary Mac app builds on exit. The text logs stay in `.build/test-logs/`.
 
 ## Layout
 
