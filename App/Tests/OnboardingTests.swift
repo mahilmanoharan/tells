@@ -118,6 +118,42 @@ struct OnboardingTests {
         #expect(model.permissionRows[0].buttonTitle == nil)
     }
 
+    @Test func manualCheckExplainsTheNextStepWithoutRequestingAccessOrStartingCollection() {
+        let permissions = FakePermissions()
+        let store = FakeStore()
+        let model = makeModel(permissions, store: store)
+        let view = OnboardingView(model: model) {}
+        func check() -> String {
+            model.checkPermissionsNow()
+            return view.checkMessage(for: model.permissionRows[0])
+        }
+
+        #expect(check().contains("Allow…"))
+        permissions.statuses[.inputMonitoring] = .denied
+        #expect(check().contains("System Settings"))
+        #expect(check().contains("Reveal App"))
+        permissions.statuses[.inputMonitoring] = .granted
+        #expect(check().contains("Start Collection"))
+        #expect(model.needsStart)
+        #expect(store.collectionState == nil)
+        #expect(permissions.requested.isEmpty)
+    }
+
+    @Test func grantedCheckDistinguishesPausedCollectionFromPermission() {
+        let permissions = FakePermissions()
+        permissions.statuses[.inputMonitoring] = .granted
+        let store = FakeStore()
+        store.collectionState = .pausedUntilResumed
+        let model = makeModel(permissions, store: store)
+        let view = OnboardingView(model: model) {}
+        model.checkPermissionsNow()
+        #expect(view.checkMessage(for: model.permissionRows[0]).contains("Resume"))
+        #expect(model.isPaused)
+        #expect(store.collectionState == .pausedUntilResumed)
+        model.resume()
+        #expect(!view.checkMessage(for: model.permissionRows[0]).contains("Resume"))
+    }
+
     @Test func revealAppTriggersFinderAction() {
         let model = makeModel()
         var revealed = 0

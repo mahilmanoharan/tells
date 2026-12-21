@@ -5,7 +5,7 @@ import TellsCore
 struct OnboardingView: View {
     let model: AppModel
     let onContinue: () -> Void
-    @State private var showTroubleshooting = false
+    @State private var showCheckResult = false
 
     private var primaryRow: PermissionRow? { model.permissionRows.first }
 
@@ -36,10 +36,17 @@ struct OnboardingView: View {
                             Text(statusMessage(for: row.status))
                                 .font(.system(size: 13, weight: .medium))
                             Spacer()
-                            if row.status != .granted {
-                                Button("Check") { model.checkPermissionsNow() }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
+                            Button("Check") {
+                                model.checkPermissionsNow()
+                                showCheckResult = true
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help("Check permission for this copy of Tells.")
+                            .popover(isPresented: $showCheckResult) {
+                                if let current = primaryRow {
+                                    checkResult(for: current)
+                                }
                             }
                         }
                     }
@@ -57,17 +64,6 @@ struct OnboardingView: View {
                 Divider()
 
                 HStack(spacing: 8) {
-                    if row.status != .granted && !model.needsStart {
-                        Button("Already switched on?") {
-                            showTroubleshooting = true
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .popover(isPresented: $showTroubleshooting, arrowEdge: .bottom) {
-                            troubleshootingPopover
-                        }
-                    }
                     Spacer()
                     if let buttonTitle = row.buttonTitle {
                         Button(buttonTitle) { model.performAction(for: row.kind) }
@@ -104,24 +100,47 @@ struct OnboardingView: View {
         }
     }
 
-    private var troubleshootingPopover: some View {
+    private func checkResult(for row: PermissionRow) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Refresh stale permission")
-                .font(.system(size: 12, weight: .semibold))
-            Text("1. Open Input Monitoring in System Settings.\n2. Select Tells and click - to remove the older entry.\n3. Click Reveal App below and add this copy with +.\n4. Quit and reopen Tells so macOS applies the grant.")
-                .font(.system(size: 11))
+            Label(row.badgeText, systemImage: row.symbolName)
+                .font(.headline)
+            Text(checkMessage(for: row))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Button("Reveal App") { model.revealApp() }
-                    .buttonStyle(.bordered)
-                Button("Check Again") { model.checkPermissionsNow() }
+                if let action = row.buttonTitle {
+                    Button("Reveal App") {
+                        showCheckResult = false
+                        model.revealApp()
+                    }
+                    Button(action) {
+                        showCheckResult = false
+                        model.performAction(for: row.kind)
+                    }
                     .buttonStyle(.borderedProminent)
+                } else {
+                    Button("OK") { showCheckResult = false }
+                }
             }
             .controlSize(.small)
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 310)
+    }
+
+    func checkMessage(for row: PermissionRow) -> String {
+        switch row.status {
+        case .notAsked:
+            "Select Allow… to ask macOS for \(row.title) access. Use Reveal App to find this copy of Tells."
+        case .denied:
+            "Open System Settings and turn on \(row.title) for Tells. If it is already on, use Reveal App to find this copy. Add it with + and reopen Tells."
+        case .granted where model.needsStart:
+            "Collection is off. Select Start Collection when you are ready."
+        case .granted where model.isPaused:
+            "Collection is paused. To continue, select Resume in the Tells menu."
+        case .granted:
+            "macOS allows \(row.title) for this copy of Tells."
+        }
     }
 
     private func headline(for status: PermissionStatus) -> String {
