@@ -38,7 +38,7 @@ struct CheckInTests {
         #expect(model.scores.isEmpty)
     }
 
-    @Test func aSecondSaveOnTheSameDayReplacesTheFirst() async throws {
+    @Test func aSecondSaveOnTheSameDayPreservesOtherRatings() async throws {
         let store = InMemoryFeatureStore()
         let first = CheckInModel(context: context(store), now: { Date(timeIntervalSince1970: 1) })
         first.select(2, for: .energy)
@@ -47,7 +47,7 @@ struct CheckInTests {
         second.select(5, for: .mood)
         await second.save()
         let saved = try await store.checkIns(today...today)
-        #expect(saved == [CheckIn(day: today, savedAt: Date(timeIntervalSince1970: 2), scores: [.mood: 5])])
+        #expect(saved == [CheckIn(day: today, savedAt: Date(timeIntervalSince1970: 2), scores: [.energy: 2, .mood: 5])])
     }
 
     @Test func aFailedSaveShowsAnErrorAndDoesNotMarkSaved() async {
@@ -110,4 +110,32 @@ struct UnreadableReader: FeatureReader {
     func dailyRows(_ days: ClosedRange<TellsDay>) async throws -> [DailyRow] { throw Failure() }
     func dailySummaries(_ days: ClosedRange<TellsDay>) async throws -> [DailySummary] { throw Failure() }
     func checkIns(_ days: ClosedRange<TellsDay>) async throws -> [CheckIn] { throw Failure() }
+}
+
+extension CheckInTests {
+    @Test func removingASavedScoreNeedsConfirmation() async throws {
+        let store = InMemoryFeatureStore()
+        let original = CheckIn(day: today, savedAt: Date(), scores: [.energy: 4, .mood: 2])
+        try await store.save(original)
+        let form = CheckInModel(context: context(store))
+        await form.load()
+        #expect(form.scores == [.energy: 4, .mood: 2])
+        form.select(2, for: .mood)
+        await form.save()
+        #expect(try await store.checkIns(today...today) == [original])
+        await form.save(confirmRemoval: true)
+        #expect(try await store.checkIns(today...today).first?.scores == [.energy: 4])
+    }
+
+    @Test func staleFormCannotReplaceAnEditFromAnotherWindow() async throws {
+        let store = InMemoryFeatureStore()
+        let form = CheckInModel(context: context(store))
+        await form.load()
+        form.select(4, for: .energy)
+        let later = CheckIn(day: today, savedAt: Date(), scores: [.mood: 3])
+        try await store.save(later)
+        await form.save()
+        #expect(form.saveFailed)
+        #expect(try await store.checkIns(today...today) == [later])
+    }
 }

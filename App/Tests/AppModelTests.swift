@@ -178,6 +178,7 @@ struct AppModelTests {
 
     @Test func deleteAllDataClearsTheExperienceState() async throws {
         let (model, _) = makeModel(at: date(2026, 11, 21, 10))
+        model.store = InMemoryFeatureStore()
         let name = "tells.appmodel.test.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -204,10 +205,10 @@ struct AppModelTests {
         }
     }
 
-    @Test func deleteAllDataWithoutAStoreDoesNothing() async throws {
+    @Test func deleteAllDataWithoutAStoreReportsFailure() async throws {
         let (model, _) = makeModel(at: date(2026, 11, 21, 10))
         let throwaway = Throwaway()
-        try await model.deleteAllData(defaults: throwaway.defaults)
+        await #expect(throws: (any Error).self) { try await model.deleteAllData(defaults: throwaway.defaults) }
     }
 
     @Test func pauseAndResumeStopAndStartTheHub() async {
@@ -398,9 +399,9 @@ struct CompanionStateTests {
         return model.companionState == state
     }
 
-    private func makeRunningModel() throws -> (AppModel, InMemoryFeatureStore, AsyncStream<Date>.Continuation) {
-        let (closes, signal) = AsyncStream<Date>.makeStream()
-        let model = AppModel(now: { Self.noon }, calendar: Self.utc, hub: FakeHub(), windowCloses: closes)
+    private func makeRunningModel() throws -> (AppModel, InMemoryFeatureStore, AsyncStream<CollectionEvent>.Continuation) {
+        let (closes, signal) = AsyncStream<CollectionEvent>.makeStream()
+        let model = AppModel(now: { Self.noon }, calendar: Self.utc, hub: FakeHub(), collectionEvents: closes)
         let store = InMemoryFeatureStore()
         model.store = store
         model.startCollection()
@@ -415,7 +416,7 @@ struct CompanionStateTests {
         let (model, store, signal) = try makeRunningModel()
         defer { model.stopCollection() }
         try await store.save(switchRow(minutesBefore: 5, count: 15))
-        signal.yield(Self.noon)
+        signal.yield(.windowClosed)
         #expect(await waitFor(.scattered, model))
     }
 
@@ -770,5 +771,90 @@ struct NudgeWiringTests {
         func save(_ checkIn: CheckIn) async throws { try await inner.save(checkIn) }
         func deleteExpired(today: TellsDay) async throws { try await inner.deleteExpired(today: today) }
         func deleteAll() async throws { try await inner.deleteAll() }
+    }
+}
+
+extension AppModelTests {
+    @Test func startupRequiresConsentAndRestoresPauses() async {
+        let suite = Throwaway()
+        let clock = Clock(date(2026, 11, 21, 10))
+        func launch() -> AppModel {
+            AppModel(now: { clock.date }, calendar: Self.utc,
+                     firstStartStore: UserDefaultsFirstStartStore(defaults: suite.defaults))
+        }
+        let model = launch()
+        #expect(model.isPaused)
+        model.resume()
+        #expect(!launch().isPaused)
+        model.pauseUntilResumed()
+        #expect(launch().pauseState == .pausedUntilResumed)
+        model.pause(for: 3600)
+        #expect(launch().pauseState == .pausedUntil(date(2026, 11, 21, 11)))
+        clock.date = date(2026, 11, 21, 11)
+        #expect(!launch().isPaused)
+        model.pauseUntilTomorrow()
+        #expect(launch().pauseState == .pausedUntil(date(2026, 11, 22, 0)))
+        model.resume()
+        #expect(!launch().isPaused)
+    }
+
+    @Test func yesterdayFormCannotReplaceAnEarlierCheckIn() async throws {
+        let (model, clock) = makeModel(at: date(2026, 11, 21, 23, 58))
+        let store = InMemoryFeatureStore()
+        model.store = store
+        let original = CheckIn(day: model.today, savedAt: clock.date, scores: [.energy: 4])
+        try await store.save(original)
+        let form = CheckInModel(context: try #require(model.makeInsightContext()), now: { clock.date })
+        form.select(2, for: .energy)
+        clock.date = date(2026, 11, 22, 0, 1)
+        await form.save()
+        #expect(!form.isSaved)
+        #expect(try await store.checkIns(original.day...model.today) == [original])
+    }
+
+    @Test func coverageCountsOverlappingPartialIntervalsOnce() async throws {
+        let (model, clock) = makeModel(at: date(2026, 11, 21, 10))
+        let store = InMemoryFeatureStore()
+        model.store = store
+        for (sensor, offset) in [(SensorID.activity, -120.0), (.keyboard, -90), (.appswitch, -60)] {
+            try await store.save(FeatureRow(sensor: sensor, schemaVersion: 1,
+                windowStart: clock.date.addingTimeInterval(offset), utcOffsetMinutes: 0,
+                day: model.today, coverageSeconds: 60, values: [:]))
+        }
+        await model.refreshCompanionState()
+        let menu = MenuBarController(model: model, installStatusItem: false)
+        #expect(menu.trackedSummaryText == "2m tracked today")
+    }
+}
+
+extension AppModelTests {
+    @Test func deleteInvalidatesOpenForms() async throws {
+        let suite = Throwaway()
+        let (model, _) = makeModel(at: date(2026, 11, 21, 10))
+        let store = InMemoryFeatureStore()
+        model.store = store
+        let form = CheckInModel(context: try #require(model.makeInsightContext()))
+        form.select(3, for: .mood)
+        try await model.deleteAllData(defaults: suite.defaults)
+        await form.save()
+        #expect(form.saveFailed)
+        #expect(try await store.checkIns(model.today...model.today).isEmpty)
+    }
+
+    @Test func menuReportsPartialCollectionAndStorageFailure() async throws {
+        let (events, signal) = AsyncStream<CollectionEvent>.makeStream()
+        let model = AppModel(hub: FakeHub(), collectionEvents: events)
+        model.store = InMemoryFeatureStore()
+        let menu = MenuBarController(model: model, installStatusItem: false)
+        model.startCollection()
+        defer { model.stopCollection() }
+        signal.yield(.active([.activity, .appswitch]))
+        for _ in 0..<100 where model.activeSensors.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(menu.sensorSummary == "Mac activity, app categories")
+        #expect(menu.statusSummaryTitle == "Typing off")
+        signal.yield(.failure("Write failed"))
+        for _ in 0..<100 where model.collectionFailure == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(menu.statusSummaryTitle == "Storage error")
+        #expect(menu.statusButtonTitle == " !")
     }
 }

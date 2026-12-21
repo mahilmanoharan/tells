@@ -81,6 +81,11 @@ final class TellsApp {
         let checkIn = CheckInWindowController(model: model)
         model.onShowCheckIn = { [weak checkIn] in checkIn?.show() }
         self.checkIn = checkIn
+        model.onDataReset = { [weak insights, weak checkIn, weak menu] in
+            menu?.close()
+            insights?.window?.close()
+            checkIn?.window?.close()
+        }
         YouVsMacExperience.purgeStaleForecast(today: model.today)
         ExperimentExperience.purgeStaleRecord(today: model.today)   // D-100
         model.startCollection()

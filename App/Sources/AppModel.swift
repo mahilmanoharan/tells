@@ -6,10 +6,27 @@ import Observation
 import TellsCore
 
 /// How long Tells is paused.
-enum PauseState: Equatable {
+enum PauseState: Codable, Equatable {
     case notPaused
     case pausedUntil(Date)
     case pausedUntilResumed
+}
+
+enum CollectionEvent: Sendable {
+    case windowClosed
+    case active(Set<SensorID>)
+    case failure(String)
+}
+
+enum DataOperationError: LocalizedError {
+    case unavailable, busy
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: "The store is unavailable. Reopen Tells and try again."
+        case .busy: "A data operation is in progress. Try again."
+        }
+    }
 }
 
 /// What `AppModel` needs from the sensor hub. A fake replaces it in tests.
@@ -50,7 +67,7 @@ final class AppModel {
     @ObservationIgnored private let calendar: Calendar
 
     @ObservationIgnored private let permissions: PermissionChecking
-    @ObservationIgnored private let firstStartStore: FirstStartStore
+    @ObservationIgnored private let firstStartStore: FirstStartStore?
     @ObservationIgnored private let registeredPermissions: [PermissionKind]
     private(set) var permissionStatuses: [PermissionKind: PermissionStatus] = [:]
 
@@ -89,7 +106,7 @@ final class AppModel {
     /// It returns true if the companion played it. Only then the 60 minute wait starts (D-105).
     @ObservationIgnored var onNudgeNotice: (() -> Bool)?
     @ObservationIgnored private var systemStops: Set<SystemStop> = []
-    @ObservationIgnored private let windowCloses: AsyncStream<Date>?
+    @ObservationIgnored private let collectionEvents: AsyncStream<CollectionEvent>?
     @ObservationIgnored private var companionObservers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
 
     /// The reasons that show Asleep besides the user pause (D-038, D-047).
@@ -104,19 +121,26 @@ final class AppModel {
     /// Fired when menu-bar-visible collection or permission state changes.
     @ObservationIgnored var onStatusChange: (() -> Void)?
 
-    /// Distinct 5-minute windows saved for `today`.
-    private(set) var todayWindowCount = 0
+    private(set) var needsStart = false
+    private(set) var activeSensors: Set<SensorID> = []
+    private(set) var collectionFailure: String?
+    private(set) var trackedSeconds: TimeInterval = 0
+    private(set) var lastSavedEnd: Date?
+    @ObservationIgnored var onDataReset: (() -> Void)?
+    @ObservationIgnored private var dataGeneration = 0
+    private var isExporting = false
+    @ObservationIgnored private var savingCheckIn = false
 
     /// `registeredPermissions` lists the permissions that the registered sensors need.
     init(
         now: @escaping () -> Date = { Date() },
         calendar: Calendar = .current,
         permissions: PermissionChecking = SystemPermissions(),
-        firstStartStore: FirstStartStore = UserDefaultsFirstStartStore(),
+        firstStartStore: FirstStartStore? = nil,
         registeredPermissions: [PermissionKind] = [.inputMonitoring], // Phase 1/2: only `keyboard`
         hub: (any CollectionControlling)? = nil,
         dayCloser: DayCloser? = nil,
-        windowCloses: AsyncStream<Date>? = nil,
+        collectionEvents: AsyncStream<CollectionEvent>? = nil,
         pauseSleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
         permissionPollInterval: Duration = .seconds(30),   // DEFAULT: D-088
         nudge: NudgeCoordinator? = nil
@@ -126,7 +150,7 @@ final class AppModel {
         self.pauseSleep = pauseSleep
         self.hub = hub
         self.dayCloser = dayCloser
-        self.windowCloses = windowCloses
+        self.collectionEvents = collectionEvents
         self.now = now
         self.calendar = calendar
         self.permissions = permissions
@@ -134,6 +158,14 @@ final class AppModel {
         self.registeredPermissions = registeredPermissions
         refreshPermissions()
         self.nudge.onSettingsChange = { [weak self] in self?.nudgeSettingsChanged() }
+        if let firstStartStore {
+            let saved = firstStartStore.collectionState
+            needsStart = saved == nil
+            pauseState = saved ?? .pausedUntilResumed
+            if case .pausedUntil(let end) = pauseState {
+                setPauseState(end > now() ? .pausedUntil(end) : .notPaused)
+            }
+        }
     }
 
     /// A settings change applies at once: the detector gets the sensitivity, and the companion look follows the switch.
@@ -159,13 +191,16 @@ final class AppModel {
             let store = try openStore()
             let extractors: [any FeatureExtractor] = [KeyboardExtractor(), ActivityExtractor(), AppSwitchExtractor()]
             let buffer = RawEventBuffer()
-            let (closes, closeSignal) = AsyncStream<Date>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let (events, signal) = AsyncStream<CollectionEvent>.makeStream()
             let clock = WindowClock(buffer: buffer, extractors: extractors, store: store,
-                                    onWindowClosed: { closeSignal.yield($0) })
+                                    onSaveFailure: { _ in signal.yield(.failure("Tells could not save a time period.")) },
+                                    onWindowClosed: { _ in signal.yield(.windowClosed) })
             let hub = SensorHub(sensors: [KeyboardTimingSensor(), ActivitySensor(), AppSwitchSensor()],
-                                buffer: buffer, clock: clock)
-            let model = AppModel(hub: hub, dayCloser: DayCloser(extractors: extractors, store: store),
-                                windowCloses: closes)
+                                buffer: buffer, clock: clock, onActiveSensors: { signal.yield(.active($0)) })
+            let closer = DayCloser(extractors: extractors, store: store, clock: clock,
+                                   onFailure: { _ in signal.yield(.failure("Daily storage or cleanup failed.")) })
+            let model = AppModel(calendar: .autoupdatingCurrent, firstStartStore: UserDefaultsFirstStartStore(),
+                                 hub: hub, dayCloser: closer, collectionEvents: events)
             model.store = store
             model.driftDetector = DriftDetector(store: store, sensitivity: model.nudge.settings.sensitivity)
             return model
@@ -182,19 +217,33 @@ final class AppModel {
         let (signals, continuation) = AsyncStream<Bool>.makeStream()
         pauseSignals = continuation
         collectionTasks = [
-            // One task sends the pause changes in order.
-            Task { for await paused in signals { await hub.setPaused(paused) } },
-            Task { await hub.run() },
+            // Set the initial pause before run can start a sensor. Preserve later changes in order.
+            Task {
+                var started = false
+                for await paused in signals {
+                    await hub.setPaused(paused)
+                    if !started {
+                        await hub.run()
+                        started = true
+                    }
+                }
+            },
             Task { [dayCloser] in await dayCloser?.start() },
         ]
-        if let windowCloses {
-            // A closed window changes the drift and scattered data (SPEC.md Section 5).
+        if let collectionEvents {
             collectionTasks.append(Task { [weak self] in
-                for await _ in windowCloses {
-                    if let today = self?.today {
+                for await event in collectionEvents {
+                    guard let self else { return }
+                    switch event {
+                    case .active(let sensors):
+                        activeSensors = sensors
+                    case .failure(let message):
+                        collectionFailure = message
+                    case .windowClosed:
                         ExperienceStorage.purgeStaleState(today: today)
+                        await refreshCompanionState()
                     }
-                    await self?.refreshCompanionState()
+                    onStatusChange?()
                 }
             })
         }
@@ -260,10 +309,22 @@ final class AppModel {
         if !signals.asleep, let store {
             let dayStart = calendar.startOfDay(for: time)
             if dayStart <= time {
-                let todayRows = (try? await store.featureRows(nil, in: DateInterval(start: dayStart, end: time))) ?? []
-                let count = Set(todayRows.filter { $0.day == today }.map(\.windowStart)).count
-                if mine == refreshGeneration, !isResetting {
-                    todayWindowCount = count
+                do {
+                    let rows = try await store.featureRows(nil, in: DateInterval(start: dayStart, end: time))
+                    guard mine == refreshGeneration, !isResetting else { return }
+                    // The store returns rows in time order. Count overlapping sensors only once.
+                    var end = dayStart
+                    var seconds = 0.0
+                    for row in rows where row.day == today {
+                        let next = min(time, row.windowStart.addingTimeInterval(row.coverageSeconds))
+                        seconds += max(0, next.timeIntervalSince(max(row.windowStart, end)))
+                        end = max(end, next)
+                    }
+                    trackedSeconds = seconds
+                    lastSavedEnd = seconds > 0 ? end : nil
+                } catch {
+                    guard mine == refreshGeneration, !isResetting else { return }
+                    collectionFailure = "Tells could not read today’s records."
                 }
             }
             if let driftDetector {
@@ -402,7 +463,7 @@ final class AppModel {
 
     /// Opens the onboarding window on the first start only.
     func showOnboardingIfFirstStart() {
-        guard !firstStartStore.onboardingShown else { return }
+        guard let firstStartStore, !firstStartStore.onboardingShown else { return }
         firstStartStore.onboardingShown = true
         onShowOnboarding?()
     }
@@ -415,15 +476,19 @@ final class AppModel {
     }
 
     /// The CSV export needs the store. Until P2.8 sets it, the menu item is off.
-    var canExport: Bool { store != nil }
+    var canExport: Bool { store != nil && !isExporting && !isResetting }
 
     /// Writes the 3 gate CSV files for the last 30 days into `folder`. Returns one short result line.
     // DEFAULT: D-078
     func exportGateCSV(to folder: URL) async -> String {
         guard let store else { return "Export failed: no store." }
+        guard canExport else { return "Export failed. A data operation is in progress." }
+        isExporting = true
+        defer { isExporting = false }
         do {
             let urls = try await CSVExport.exportAll(from: store, days: today.adding(days: -29)...today, to: folder)
-            return "Exported \(urls.count) files."
+            let name = urls.first?.deletingLastPathComponent().lastPathComponent ?? ""
+            return "Exported \(urls.count) files to \(name)."
         } catch {
             return "Export failed: \(error.localizedDescription)"
         }
@@ -438,7 +503,20 @@ final class AppModel {
     /// The context for the check-in view. nil until P2.8 sets `store`.
     func makeInsightContext() -> InsightContext? {
         guard let store else { return nil }
-        return InsightContext(store: store, model: MockModelProvider(), today: today)
+        let generation = dataGeneration
+        return InsightContext(store: store, model: MockModelProvider(), today: today) { [weak self] checkIn in
+            guard let self else { throw DataOperationError.unavailable }
+            try await self.saveCurrentCheckIn(checkIn, generation: generation)
+        }
+    }
+
+    private func saveCurrentCheckIn(_ checkIn: CheckIn, generation: Int) async throws {
+        guard let store, !isResetting, generation == dataGeneration else { throw DataOperationError.unavailable }
+        guard checkIn.day == today else { throw CheckInError.dayChanged }
+        guard !savingCheckIn else { throw CheckInError.changedElsewhere }
+        savingCheckIn = true
+        defer { savingCheckIn = false }
+        try await store.save(checkIn)
     }
 
     func showOnboarding() {
@@ -493,6 +571,9 @@ final class AppModel {
 
     /// Sets the state and tells the hub. A timed pause resumes by itself at its end.
     private func setPauseState(_ state: PauseState) {
+        guard !needsStart || state == .notPaused else { return }
+        needsStart = false
+        firstStartStore?.collectionState = state
         pauseState = state
         pauseTimer?.cancel()
         pauseTimer = nil
@@ -526,25 +607,32 @@ final class AppModel {
 
     /// Deletes all saved data, including the daily summaries (SPEC.md 4.3). The caller asks the user first.
     func deleteAllData(defaults: UserDefaults = .standard) async throws {
-        guard !isResetting else { return }
+        guard let store else { throw DataOperationError.unavailable }
+        guard !isResetting, !isExporting, !savingCheckIn else { throw DataOperationError.busy }
         isResetting = true
+        dataGeneration += 1
+        onDataReset?()
         defer { isResetting = false }
         let deleteError: (any Error)?
         do {
             refreshGeneration += 1
             await latestRefresh?.value
+            await dayCloser?.stop()
             await hub?.clearBufferedData()
             ExperienceStorage.clearAll(defaults: defaults)
             // The nudge state and the detector go before the store delete, so a failed delete keeps no old drift.
             // The detector keeps its state, streaks and cursor from the rows, so a new one starts clean.
             nudge.resetAll(defaults: defaults)
-            if let store, driftDetector != nil { driftDetector = DriftDetector(store: store, calendar: calendar) }
-            try await store?.deleteAll()
-            todayWindowCount = 0
+            if driftDetector != nil { driftDetector = DriftDetector(store: store, calendar: calendar) }
+            try await store.deleteAll()
+            trackedSeconds = 0
+            lastSavedEnd = nil
+            collectionFailure = nil
             deleteError = nil
         } catch {
             deleteError = error
         }
+        if !collectionTasks.isEmpty { await dayCloser?.start() }
         isResetting = false
         await refreshCompanionState()
         if let deleteError { throw deleteError }

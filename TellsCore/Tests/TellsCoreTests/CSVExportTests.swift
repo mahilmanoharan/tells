@@ -120,3 +120,20 @@ struct CSVExportTests {
         }
     }
 }
+
+extension CSVExportTests {
+    @Test func repeatedExportsKeepExistingFilesAndEarlierExports() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let existing = folder.appendingPathComponent("days.csv")
+        try Data("keep".utf8).write(to: existing)
+        let day = TellsDay(yyyymmdd: 20261121)
+        let db = InMemoryFeatureStore()
+        let first = try await CSVExport.exportAll(from: db, days: day...day, to: folder)
+        let second = try await CSVExport.exportAll(from: db, days: day...day, to: folder)
+        #expect(try Data(contentsOf: existing) == Data("keep".utf8))
+        #expect(Set(first + second).count == 6)
+        for url in first + second { #expect(FileManager.default.fileExists(atPath: url.path)) }
+    }
+}

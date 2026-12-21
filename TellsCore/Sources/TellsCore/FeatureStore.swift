@@ -69,9 +69,23 @@ public protocol FeatureStore: FeatureReader {
     func save(_ row: FeatureRow) async throws
     func save(_ row: DailyRow) async throws
     func save(_ summary: DailySummary) async throws
+    func saveDay(_ row: DailyRow, summary: DailySummary) async throws
     func save(_ checkIn: CheckIn) async throws       // replaces the check-in of the same day
     func deleteExpired(today: TellsDay) async throws  // SPEC.md Section 4.3
     func deleteAll() async throws
+}
+
+public extension FeatureStore {
+    func saveDay(_ row: DailyRow, summary: DailySummary) async throws {
+        try await save(row)
+        try await save(summary)
+    }
+}
+
+/// Retry one failed background write. The disk store rolls back failed changes first.
+// DEFAULT: D-114
+func retryWrite(_ operation: @Sendable () async throws -> Void) async throws {
+    do { try await operation() } catch { try await operation() }
 }
 
 /// The days that `deleteExpired(today:)` keeps (DEC-13).

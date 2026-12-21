@@ -1,6 +1,7 @@
 import AppKit
 import CompanionUI
 import SwiftUI
+import TellsCore
 
 /// The menu bar item and transient SwiftUI popover.
 /// Zero hosting view stays allocated while the popover is closed (D-086, D-096).
@@ -37,27 +38,39 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     var isPopoverShown: Bool { popover.isShown }
     var hasPopoverContent: Bool { popover.contentViewController != nil }
 
+    private var recordingKeyboard: Bool {
+        model.activeSensors.contains(.keyboard) && model.keyboardAvailability == .available
+    }
+
     var statusSummaryTitle: String {
+        if model.store == nil { return "Storage unavailable" }
+        if model.needsStart { return "Collection off" }
         if model.isPaused { return "Paused" }
-        if model.keyboardAvailability == .available { return "Recording" }
-        return "Input Monitoring needed"
+        if model.collectionFailure != nil { return "Storage error" }
+        if model.activeSensors.isEmpty { return "No active sensors" }
+        return recordingKeyboard ? "Recording" : "Typing off"
+    }
+
+    var sensorSummary: String {
+        var names = [String]()
+        if model.activeSensors.contains(.activity) { names.append("Mac activity") }
+        if model.activeSensors.contains(.appswitch) { names.append("app categories") }
+        if recordingKeyboard { names.append("typing times") }
+        return names.isEmpty ? "No active sensors" : names.joined(separator: ", ")
     }
 
     var statusButtonTitle: String {
+        if model.store == nil || model.collectionFailure != nil { return " !" }
+        if model.needsStart { return " Off" }
         if model.isPaused { return " Paused" }
-        if model.keyboardAvailability != .available { return " !" }
-        return ""
+        return recordingKeyboard ? "" : " !"
     }
 
-    var statusToolTip: String {
-        if model.isPaused { return "Tells — Paused" }
-        if model.keyboardAvailability == .available { return "Tells — Recording" }
-        return "Tells — Input Monitoring needed"
-    }
+    var statusToolTip: String { "Tells — \(statusSummaryTitle)" }
 
     var trackedSummaryText: String? {
         guard model.store != nil else { return nil }
-        let minutes = model.todayWindowCount * 5
+        let minutes = Int(model.trackedSeconds / 60)
         return minutes > 0 ? "\(minutes)m tracked today" : "Starting today"
     }
 
@@ -120,7 +133,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         closePopover()
         let alert = NSAlert()
         alert.messageText = "Delete all data?"
-        alert.informativeText = "Tells deletes all saved features, daily summaries and check-ins. This cannot be undone."
+        alert.informativeText = "Tells deletes saved data and closes open forms. Exported files stay in their folders. You cannot undo this."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Delete All Data")
         alert.addButton(withTitle: "Cancel")
@@ -149,6 +162,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Export"
+        panel.message = "These files contain activity times and check-in scores. Choose a private folder that does not sync."
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         let model = model
         let presentAlert = presentAlert
@@ -170,7 +184,7 @@ private struct MenuBarPopoverView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
 
-            if let failure = model.startupFailure {
+            if let failure = model.startupFailure ?? model.collectionFailure {
                 Divider()
                 Text(failure)
                     .font(.system(size: 11))
@@ -210,6 +224,7 @@ private struct MenuBarPopoverView: View {
             Divider()
 
             pauseControls
+                .disabled(model.needsStart || model.store == nil)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
 
@@ -225,42 +240,38 @@ private struct MenuBarPopoverView: View {
 
     @ViewBuilder
     private var statusHeader: some View {
-        if model.isPaused {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Recording paused").font(.system(size: 12, weight: .semibold))
-                    Text("Resume to keep tracking today").font(.system(size: 11)).foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(controller.statusSummaryTitle).font(.system(size: 12, weight: .semibold))
+                if model.store != nil && !model.isPaused {
+                    Text(controller.sensorSummary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let summary = controller.trackedSummaryText {
+                        Text(summary)
+                    }
+                    if let end = model.lastSavedEnd {
+                        Text("Last saved period ended at \(end.formatted(date: .omitted, time: .shortened))")
+                    }
                 }
-                Spacer()
+            }
+            .font(.system(size: 11))
+            Spacer()
+            if model.needsStart {
+                Button("Set up…") {
+                    controller.closePopover()
+                    model.showOnboarding()
+                }
+            } else if model.isPaused {
                 Button("Resume") { model.resume() }
                     .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-            }
-        } else if model.keyboardAvailability != .available {
-            Button {
-                controller.closePopover()
-                model.showOnboarding()
-            } label: {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Turn on Input Monitoring").font(.system(size: 12, weight: .semibold))
-                        Text("Needed to measure typing rhythm").font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } else {
-            HStack(spacing: 8) {
-                Text("Recording").font(.system(size: 12, weight: .semibold))
-                Spacer()
-                if let summary = controller.trackedSummaryText {
-                    Text(summary).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+            } else if model.store != nil && model.keyboardAvailability != .available {
+                Button("Permissions…") {
+                    controller.closePopover()
+                    model.showOnboarding()
                 }
             }
         }
+        .controlSize(.small)
     }
 
     private var sproutSection: some View {

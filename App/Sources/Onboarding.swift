@@ -3,7 +3,7 @@ import TellsCore
 
 /// The onboarding text and Settings links. One place (SPEC.md 7).
 enum PermissionInfo {
-    static let sharedSentence = "Tells also records when you use your Mac and which type of app is in front, never the app name." // D-044
+    static let sharedSentence = "When you start collection, Tells measures Mac activity and app categories even without Input Monitoring. It keeps the results on this Mac." // D-044
 
     static func sentence(for kind: PermissionKind) -> String {
         switch kind {
@@ -79,12 +79,22 @@ struct PermissionRow: Equatable, Identifiable {
 /// Remembers that the onboarding screen was shown.
 protocol FirstStartStore: AnyObject {
     var onboardingShown: Bool { get set }
+    var collectionState: PauseState? { get set }
 }
 
 // DEFAULT: D-059
 final class UserDefaultsFirstStartStore: FirstStartStore {
     private let defaults: UserDefaults
-    private let key = "onboardingShown"
+    private let key = "collectionOnboardingShown"
+
+    // DEFAULT: D-111
+    var collectionState: PauseState? {
+        get {
+            guard let data = defaults.data(forKey: "collectionState") else { return nil }
+            return try? JSONDecoder().decode(PauseState.self, from: data)
+        }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "collectionState") }
+    }
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 

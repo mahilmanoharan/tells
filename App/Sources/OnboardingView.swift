@@ -57,7 +57,7 @@ struct OnboardingView: View {
                 Divider()
 
                 HStack(spacing: 8) {
-                    if row.status != .granted {
+                    if row.status != .granted && !model.needsStart {
                         Button("Already switched on?") {
                             showTroubleshooting = true
                         }
@@ -73,14 +73,18 @@ struct OnboardingView: View {
                         Button(buttonTitle) { model.performAction(for: row.kind) }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.regular)
-                        Button("Done", action: onContinue)
-                            .controlSize(.regular)
-                            .keyboardShortcut(.defaultAction)
-                            .accessibilityIdentifier("tells.onboarding.continue")
+                    }
+                    if model.needsStart {
+                        Button("Not now", action: onContinue)
+                            .keyboardShortcut(.cancelAction)
+                        Button("Start Collection") {
+                            model.resume()
+                            onContinue()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("tells.onboarding.continue")
                     } else {
                         Button("Done", action: onContinue)
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.regular)
                             .keyboardShortcut(.defaultAction)
                             .accessibilityIdentifier("tells.onboarding.continue")
                     }
@@ -122,7 +126,7 @@ struct OnboardingView: View {
 
     private func headline(for status: PermissionStatus) -> String {
         switch status {
-        case .granted: "Input Monitoring active"
+        case .granted: "Input Monitoring allowed"
         case .denied: "Enable Input Monitoring"
         case .notAsked: "Allow Input Monitoring"
         }
@@ -130,7 +134,7 @@ struct OnboardingView: View {
 
     private func statusMessage(for status: PermissionStatus) -> String {
         switch status {
-        case .granted: "Typing rhythm is recording"
+        case .granted: "Keyboard access granted"
         case .denied: "Permission needed in System Settings"
         case .notAsked: "Waiting for permission"
         }

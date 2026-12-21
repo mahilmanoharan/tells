@@ -27,9 +27,10 @@ struct MenuBarControllerTests {
 
     @Test func statusSummaryReflectsPermissionsAndPause() {
         let (menu, model) = controller()
-        #expect(menu.statusSummaryTitle == "Input Monitoring needed")
+        model.store = InMemoryFeatureStore()
+        #expect(menu.statusSummaryTitle == "No active sensors")
         #expect(menu.statusButtonTitle == " !")
-        #expect(menu.statusToolTip == "Tells — Input Monitoring needed")
+        #expect(menu.statusToolTip == "Tells — No active sensors")
 
         model.pauseUntilResumed()
         #expect(menu.statusSummaryTitle == "Paused")
@@ -37,20 +38,21 @@ struct MenuBarControllerTests {
         #expect(menu.statusToolTip == "Tells — Paused")
 
         model.resume()
-        #expect(menu.statusSummaryTitle == "Input Monitoring needed")
+        #expect(menu.statusSummaryTitle == "No active sensors")
         #expect(menu.statusButtonTitle == " !")
     }
 
-    @Test func grantedPermissionShowsActiveStatusIndicator() {
+    @Test func grantedPermissionCannotHideUnavailableStore() {
         final class GrantedPermissions: PermissionChecking, @unchecked Sendable {
             func status(of kind: PermissionKind) -> PermissionStatus { .granted }
             func request(_ kind: PermissionKind) {}
         }
         let model = AppModel(permissions: GrantedPermissions())
         let (menu, _) = controller(model)
-        #expect(menu.statusSummaryTitle == "Recording")
-        #expect(menu.statusButtonTitle == "")
-        #expect(menu.statusToolTip == "Tells — Recording")
+        model.startupFailure = "Store unavailable"
+        #expect(menu.statusSummaryTitle == "Storage unavailable")
+        #expect(menu.statusButtonTitle == " !")
+        #expect(menu.statusToolTip == "Tells — Storage unavailable")
     }
 
     @Test func trackedSummaryShowsMinutesOnlyWhenStorePresent() {

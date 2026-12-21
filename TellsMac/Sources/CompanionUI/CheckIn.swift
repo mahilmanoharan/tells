@@ -5,7 +5,7 @@ import TellsCore
 /// The text of the check-in view. One place. No medical words, "predicts" and not "causes" (design/experiences.md 1.1).
 public enum CheckInText {
     public static let title = "Check in"
-    public static let intro = "Tells predicts these scores from how you use your Mac. Your check-in comes first. You can skip any item."
+    public static let intro = "Rate at least one item. The practice model predicts only your energy score."
     public static let save = "Save check-in"
     public static let saved = "Your check-in is saved."
     public static let failed = "Tells could not save your check-in. Try again."
@@ -19,6 +19,8 @@ public enum CheckInText {
     }
 }
 
+public enum CheckInError: Error { case dayChanged, changedElsewhere }
+
 /// The state of one check-in form. Scores are 1 to 5. An absent item is skipped.
 @Observable
 @MainActor
@@ -27,7 +29,35 @@ public final class CheckInModel {
 
     public private(set) var scores: [CheckInItem: Int]
     public private(set) var isSaved = false
-    public private(set) var saveFailed = false
+    public private(set) var errorMessage: String?
+    public private(set) var isSaving = false
+    public var saveFailed: Bool { errorMessage != nil }
+    private var existing: CheckIn?
+    private var loaded = false
+    private var edited: Set<CheckInItem> = []
+    public var isEditing: Bool { existing != nil }
+    public var dateText: String {
+        let day = context.today.yyyymmdd
+        return String(format: "%04d-%02d-%02d", day / 10000, day / 100 % 100, day % 100)
+    }
+
+    /// Load once. A selection made during the read takes precedence.
+    public func load() async {
+        guard !loaded else { return }
+        do {
+            let row = try await context.store.checkIns(context.today...context.today).first
+            guard !loaded else { return }
+            existing = row
+            for (item, score) in row?.scores ?? [:] where !edited.contains(item) { scores[item] = score }
+            loaded = true
+        } catch {
+            errorMessage = "Could not read the saved scores. Try again."
+        }
+    }
+
+    var removesScore: Bool {
+        existing?.scores.keys.contains { scores[$0] == nil } ?? false
+    }
 
     @ObservationIgnored private let context: InsightContext
     @ObservationIgnored private let now: () -> Date
@@ -43,32 +73,46 @@ public final class CheckInModel {
     /// Selects `score` for `item`. Selecting the same score again skips the item.
     // DEFAULT: D-074
     public func select(_ score: Int, for item: CheckInItem) {
-        guard Self.scale.contains(score) else { return }
+        guard !isSaving, Self.scale.contains(score) else { return }
+        edited.insert(item)
         isSaved = false
         scores[item] = scores[item] == score ? nil : score
     }
 
     /// Save needs at least one score. An empty check-in has no use.
     // DEFAULT: D-075
-    public var canSave: Bool { !scores.isEmpty }
+    public var canSave: Bool { !scores.isEmpty && !isSaving && !edited.isEmpty }
 
-    /// Saves the check-in for today. It replaces an earlier check-in of the same day.
-    public func save() async {
+    // DEFAULT: D-113
+    public func save(confirmRemoval: Bool = false) async {
         guard canSave else { return }
-        let checkIn = CheckIn(day: context.today, savedAt: now(), scores: scores)
+        isSaving = true
+        defer { isSaving = false }
+        await load()
+        guard loaded, confirmRemoval || !removesScore else { return }
         do {
+            let current = try await context.store.checkIns(context.today...context.today).first
+            guard current == existing else { throw CheckInError.changedElsewhere }
+            let checkIn = CheckIn(day: context.today, savedAt: now(), scores: scores)
             try await context.saveCheckIn(checkIn)
+            existing = checkIn
+            edited.removeAll()
             isSaved = true
-            saveFailed = false
+            errorMessage = nil
             onSaved()
+        } catch CheckInError.dayChanged {
+            errorMessage = "The date changed. Reopen the form."
+        } catch CheckInError.changedElsewhere {
+            errorMessage = "Scores changed. Reopen the form."
         } catch {
-            saveFailed = true
+            errorMessage = CheckInText.failed
         }
     }
 }
 
 public struct CheckInView: View {
     @State private var model: CheckInModel
+    @State private var confirmRemoval = false
     private let showsHeaderAndBackground: Bool
 
     public init(model: CheckInModel, showsHeaderAndBackground: Bool = true) {
@@ -82,7 +126,7 @@ public struct CheckInView: View {
                 TellsExperienceHeader(
                     glyph: "",
                     title: CheckInText.title,
-                    subtitle: "",
+                    subtitle: model.dateText,
                     tint: .primary
                 )
                 .padding(.horizontal, 20)
@@ -116,14 +160,19 @@ public struct CheckInView: View {
                     Text(CheckInText.saved)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                } else if model.saveFailed {
-                    Text(CheckInText.failed)
+                } else if let message = model.errorMessage {
+                    Text(message)
                         .font(.system(size: 11))
                         .foregroundStyle(.primary)
                 }
                 Spacer()
-                Button(CheckInText.save) {
-                    Task { await model.save() }
+                Button(model.isEditing ? "Update check-in" : CheckInText.save) {
+                    if model.removesScore { confirmRemoval = true }
+                    else { Task { await model.save() } }
+                }
+                .alert("Remove the cleared scores?", isPresented: $confirmRemoval) {
+                    Button("Remove and Save", role: .destructive) { Task { await model.save(confirmRemoval: true) } }
+                    Button("Cancel", role: .cancel) {}
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.regular)
@@ -134,6 +183,7 @@ public struct CheckInView: View {
             .padding(.horizontal, showsHeaderAndBackground ? 20 : 2)
             .padding(.vertical, 10)
         }
+        .task { await model.load() }
         .frame(width: showsHeaderAndBackground ? 400 : nil)
         .background {
             if showsHeaderAndBackground {

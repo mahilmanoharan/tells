@@ -18,7 +18,16 @@ Everything stays on your Mac. No keys, no text, no URLs, no window titles, no ne
 
 **Latest:** last screen done: "In-the-moment nudge". When your typing rhythm drifts from your usual, Sprout changes its look and does a short wiggle, at most once an hour. The screen has an on/off switch, a sensitivity setting, quiet hours and a timeline of today's drift. That is all 7 screens.
 
-**Your to-dos:** grant Input Monitoring, let it run for 72 hours, check in daily for 14 days.
+## Collection and privacy
+
+Select **Start Collection** to start the sensors. This step also applies when you first update from a version without this setting. If you select **Not now**, use **Set up** in the leaf menu later.
+
+- Input Monitoring is optional. Without it, Tells can still measure Mac activity and changes of app category after you start collection.
+- Use the leaf menu to check the active sensors and the end time of the last saved period. A pause stays in effect after a restart.
+- Use **Daily Check-in** to edit today's scores. If the date changes, reopen the form.
+- **Data > Export CSV** makes a new folder for each export. Select a private folder that does not sync. **Delete All Data** cannot remove files that you exported.
+
+The next project checks are the 72-hour run and 14 days of check-ins. The current energy estimate uses a practice formula.
 
 ## Run it
 

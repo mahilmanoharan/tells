@@ -11,12 +11,12 @@ public enum WhatIfText {
     public static let practiceBanner = "Practice mode. The Mac guess comes from a test model."
     public static let unreadable = "Tells could not read your data. Try again later."
     public static let notEnoughToday = "Not enough data today for a prediction."
-    public static let unusedModel = "The current model does not use bedtime or late scrolling."
+    public static let unusedModel = "The current model does not use break times or late Mac input."
     public static let noRange = "Your values did not change enough to make a range."
     public static let reset = "Reset"
     public static let testIt = "Test it"
     public static let disclaimer =
-        "This is a prediction from your past days. It does not show a cause. To test a change, use Experiment."
+        "The chart shows a model estimate. To test a change, use Experiment."
 
     public static func windowsProgress(have: Int, need: Int) -> String { "\(have) of \(need) windows today" }
 
@@ -24,7 +24,7 @@ public enum WhatIfText {
         "Not enough days to make a range. \(have) of \(need) days."
     }
 
-    /// "The model predicts an energy check-in of 3.8 with a 23:00 bedtime. With today's 00:30 bedtime, it predicts 3.4.
+    /// "The model predicts an energy check-in of 3.8 with a 23:00 break start. With today's 00:30 break start, it predicts 3.4.
     /// Your check-in today was 3." The last sentence is absent if the check-in has no score for the target.
     public static func summary(
         target: String, kind: WhatIfSliderKind, sliderValue: Double?, atSlider: Double?,
@@ -60,8 +60,8 @@ public enum WhatIfSliderKind: String, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .bedtime: "Bedtime"
-        case .lateScrolling: "Late scrolling"
+        case .bedtime: "Start of long break"
+        case .lateScrolling: "Late Mac input"
         }
     }
 
@@ -89,8 +89,8 @@ public enum WhatIfSliderKind: String, CaseIterable, Sendable, Identifiable {
 
     func phrase(_ value: Double, article: Bool) -> String {
         switch self {
-        case .bedtime: (article ? "a " : "") + "\(Self.clock(value)) bedtime"
-        case .lateScrolling: "\(Int(value.rounded())) min of late scrolling"
+        case .bedtime: (article ? "a " : "") + "\(Self.clock(value)) break start"
+        case .lateScrolling: "\(Int(value.rounded())) min of late Mac input"
         }
     }
 }

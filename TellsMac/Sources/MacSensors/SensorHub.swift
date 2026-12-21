@@ -25,6 +25,7 @@ public actor SensorHub {
 
     private var reasons: Set<StopReason> = []
     private var isRunning = false
+    private let onActiveSensors: @Sendable (Set<SensorID>) -> Void
     private var startedIDs: Set<SensorID> = []
     private var readers: [Task<Void, Never>] = []
     private var observers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
@@ -32,15 +33,18 @@ public actor SensorHub {
     private var eventsHandled = 0
     private var eventContinuation: AsyncStream<Event>.Continuation?
 
-    public init(sensors: [any Sensor], buffer: RawEventBuffer, clock: WindowClock) {
+    public init(sensors: [any Sensor], buffer: RawEventBuffer, clock: WindowClock,
+                onActiveSensors: @escaping @Sendable (Set<SensorID>) -> Void = { _ in }) {
         self.init(sensors: sensors, buffer: buffer, clock: clock,
                   workspaceCenter: NSWorkspace.shared.notificationCenter, appCenter: .default,
-                  clamshell: SystemClamshellSource(), now: { Date() })
+                  clamshell: SystemClamshellSource(), now: { Date() }, onActiveSensors: onActiveSensors)
     }
 
     init(sensors: [any Sensor], buffer: RawEventBuffer, clock: WindowClock,
          workspaceCenter: NotificationCenter, appCenter: NotificationCenter,
-         clamshell: (any ClamshellSource)?, now: @escaping @Sendable () -> Date) {
+         clamshell: (any ClamshellSource)?, now: @escaping @Sendable () -> Date,
+         onActiveSensors: @escaping @Sendable (Set<SensorID>) -> Void = { _ in }) {
+        self.onActiveSensors = onActiveSensors
         self.sensors = sensors
         self.buffer = buffer
         self.clock = clock
@@ -67,7 +71,13 @@ public actor SensorHub {
 
     /// The user pause (D-041).
     public func setPaused(_ paused: Bool) {
-        eventContinuation?.yield(paused ? .stop(.pause) : .resume(.pause))
+        if let eventContinuation {
+            eventContinuation.yield(paused ? .stop(.pause) : .resume(.pause))
+        } else if paused {
+            reasons.insert(.pause)
+        } else {
+            reasons.remove(.pause)
+        }
     }
 
     /// D-026: the keyboard sensor drops all key events while this is true.
@@ -105,6 +115,7 @@ public actor SensorHub {
         isRunning = true
         let startTime = now()
         for sensor in sensors { _ = startOne(sensor) }
+        onActiveSensors(startedIDs)
         await clock.start(sensors: startedIDs, at: startTime)
     }
 
@@ -129,7 +140,10 @@ public actor SensorHub {
             guard await sensor.availability() == .available, isRunning, !startedIDs.contains(sensor.id) else { continue }
             if startOne(sensor) { added.insert(sensor.id) }
         }
-        if !added.isEmpty { await clock.add(sensors: added, at: now()) }
+        if !added.isEmpty {
+            onActiveSensors(startedIDs)
+            await clock.add(sensors: added, at: now())
+        }
     }
 
     /// True while a sensor is not started. The app polls for a permission only while this is true (D-088).
@@ -146,6 +160,7 @@ public actor SensorHub {
         guard isRunning else { return }
         isRunning = false
         startedIDs = []
+        onActiveSensors([])
         for sensor in sensors { await sensor.stop() }
         for reader in readers { await reader.value }   // each stream is finished, so this drains it
         readers = []

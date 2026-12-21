@@ -138,10 +138,10 @@ struct WhatIfTests {
     @Test func summaryFollowsTheSpecText() {
         let text = WhatIfText.summary(target: "energy", kind: .bedtime, sliderValue: -60, atSlider: 3.8,
                                       startValue: 30, atStart: 3.4, usesToday: true, checkInScore: 3)
-        #expect(text == "The model predicts an energy check-in of 3.8 with a 23:00 bedtime. With today's 00:30 bedtime, it predicts 3.4. Your energy check-in today was 3.")
+        #expect(text == "The model predicts an energy check-in of 3.8 with a 23:00 break start. With today's 00:30 break start, it predicts 3.4. Your energy check-in today was 3.")
         let mood = WhatIfText.summary(target: "mood", kind: .bedtime, sliderValue: nil, atSlider: nil,
                                       startValue: 30, atStart: 3.4, usesToday: true, checkInScore: nil)
-        #expect(mood == "With today's 00:30 bedtime, the model predicts a mood check-in of 3.4.")
+        #expect(mood == "With today's 00:30 break start, the model predicts a mood check-in of 3.4.")
     }
 
     @Test func textHasNoMedicalWordsAndSaysPredictsNotCauses() {

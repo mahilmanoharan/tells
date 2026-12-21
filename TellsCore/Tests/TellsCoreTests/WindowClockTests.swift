@@ -217,6 +217,7 @@ struct WindowClockTests {
 
 private final class GatedStore: FeatureStore {
     let inner = InMemoryFeatureStore()
+    let failuresLeft = Mutex(0)
     private let state = Mutex<(entered: Bool, first: Bool, waiter: CheckedContinuation<Void, Never>?, released: Bool)>(
         (false, true, nil, false))
     var entered: Bool { state.withLock { $0.entered } }
@@ -231,6 +232,12 @@ private final class GatedStore: FeatureStore {
     }
 
     func save(_ row: FeatureRow) async throws {
+        let fail = failuresLeft.withLock { count in
+            guard count > 0 else { return false }
+            count -= 1
+            return true
+        }
+        if fail { throw CocoaError(.fileWriteUnknown) }
         let blocks = state.withLock { s -> Bool in
             defer { s.first = false }
             if s.first { s.entered = true }
@@ -260,4 +267,31 @@ private final class GatedStore: FeatureStore {
     func dailyRows(_ days: ClosedRange<TellsDay>) async throws -> [DailyRow] { try await inner.dailyRows(days) }
     func dailySummaries(_ days: ClosedRange<TellsDay>) async throws -> [DailySummary] { try await inner.dailySummaries(days) }
     func checkIns(_ days: ClosedRange<TellsDay>) async throws -> [CheckIn] { try await inner.checkIns(days) }
+}
+
+extension WindowClockTests {
+    @Test func retryOneFailedSaveThenReportPersistentFailure() async throws {
+        let store = GatedStore()
+        store.release()
+        let failures = Mutex(0)
+        let clock = WindowClock(buffer: RawEventBuffer(), extractors: [KeyboardExtractor()], store: store,
+                                sleepUntil: { _ in throw CancellationError() },
+                                onSaveFailure: { _ in failures.withLock { $0 += 1 } })
+        await clock.start(sensors: [.keyboard], at: t0)
+        store.failuresLeft.withLock { $0 = 1 }
+        await clock.closeWindow(at: t0.addingTimeInterval(300))
+        #expect(failures.withLock { $0 } == 0)
+        store.failuresLeft.withLock { $0 = 2 }
+        await clock.stop(at: t0.addingTimeInterval(600))
+        #expect(failures.withLock { $0 } == 1)
+        let rows = try await store.featureRows(.keyboard, in: DateInterval(start: t0, duration: 600))
+        #expect(rows.map(\.windowStart) == [t0])
+    }
+
+    @Test func stopAfterDelayedBoundaryKeepsTheTwoPeriodsSeparate() async throws {
+        let rig = Rig()
+        await rig.clock.start(sensors: [.keyboard], at: t0)
+        await rig.clock.stop(at: t0.addingTimeInterval(390))
+        #expect(try await rig.rows().map(\.coverageSeconds) == [300, 90])
+    }
 }

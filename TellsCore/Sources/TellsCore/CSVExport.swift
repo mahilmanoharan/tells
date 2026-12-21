@@ -48,7 +48,7 @@ public enum CSVExport {
         return text([header] + lines)
     }
 
-    /// Reads all rows of `days` and writes the 3 files into `folder`. Each file is written atomically.
+    /// Publishes the three files together in a new private directory under the selected folder.
     /// Returns the URLs that were written.
     @discardableResult
     public static func exportAll(from reader: any FeatureReader, days: ClosedRange<TellsDay>, to folder: URL) async throws -> [URL] {
@@ -61,10 +61,21 @@ public enum CSVExport {
             (daysFile, daysCSV(daily)),
             (checkInsFile, checkInsCSV(checkIns)),
         ]
-        return try files.map { name, content in
-            let url = folder.appendingPathComponent(name)
-            try Data(content.utf8).write(to: url, options: .atomic)
-            return url
+        // DEFAULT: D-112
+        let id = UUID().uuidString
+        let staging = folder.appendingPathComponent(".tells-\(id)")
+        let destination = folder.appendingPathComponent("Tells-\(dayText(days.upperBound))-\(id.prefix(8))")
+        let manager = FileManager.default
+        try manager.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            for (name, content) in files {
+                try Data(content.utf8).write(to: staging.appendingPathComponent(name), options: .withoutOverwriting)
+            }
+            try manager.moveItem(at: staging, to: destination)
+            return files.map { destination.appendingPathComponent($0.0) }
+        } catch {
+            try? manager.removeItem(at: staging)
+            throw error
         }
     }
 

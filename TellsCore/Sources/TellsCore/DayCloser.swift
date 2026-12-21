@@ -13,6 +13,7 @@ public actor DayCloser {
 
     private let extractors: [any FeatureExtractor]
     private let store: any FeatureStore
+    private let clock: WindowClock?
     private let calendar: Calendar
     private let now: @Sendable () -> Date
     private let sleepUntil: @Sendable (Date) async throws -> Void
@@ -21,7 +22,7 @@ public actor DayCloser {
     private var startTask: Task<Void, Never>?
     private var startGeneration = 0
 
-    public init(extractors: [any FeatureExtractor], store: any FeatureStore, calendar: Calendar = .current,
+    public init(extractors: [any FeatureExtractor], store: any FeatureStore, clock: WindowClock? = nil, calendar: Calendar = .current,
                 now: @escaping @Sendable () -> Date = { Date() },
                 sleepUntil: @escaping @Sendable (Date) async throws -> Void = { date in
                     try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
@@ -29,6 +30,7 @@ public actor DayCloser {
                 onFailure: @escaping @Sendable (any Error) -> Void = { _ in }) {
         self.extractors = extractors
         self.store = store
+        self.clock = clock
         self.calendar = calendar
         self.now = now
         self.sleepUntil = sleepUntil
@@ -92,6 +94,8 @@ public actor DayCloser {
 
     /// Makes the day rows of `day`, saves them and deletes expired data.
     func close(day: TellsDay) async {
+        // Both timers can wake at midnight. Finish all pending periods before reading the day.
+        await clock?.closeWindow(at: Self.span(of: day, calendar: calendar).end)
         await closeDay(day, generation: nil)
         await expire(today: day.adding(days: 1))
     }
@@ -109,8 +113,9 @@ public actor DayCloser {
                 if rows.contains(where: { $0.sensor == extractor.sensor }) { versions[extractor.sensor] = extractor.schemaVersion }
             }
             if let generation, (generation != startGeneration || Task.isCancelled) { return }
-            try await store.save(DailyRow(day: day, schemaVersions: versions, values: values))
-            try await store.save(DailySummary(day: day, values: values.filter { Self.summaryNames.contains($0.key) }))
+            let daily = DailyRow(day: day, schemaVersions: versions, values: values)
+            let summary = DailySummary(day: day, values: values.filter { Self.summaryNames.contains($0.key) })
+            try await retryWrite { try await store.saveDay(daily, summary: summary) }
         } catch {
             onFailure(error)
         }
@@ -160,6 +165,7 @@ public actor DayCloser {
     }
 
     private func expire(today: TellsDay? = nil) async {
-        do { try await store.deleteExpired(today: today ?? TellsDay(now(), calendar: calendar)) } catch { onFailure(error) }
+        let cutoff = today ?? TellsDay(now(), calendar: calendar)
+        do { try await retryWrite { try await store.deleteExpired(today: cutoff) } } catch { onFailure(error) }
     }
 }

@@ -246,3 +246,26 @@ struct DayCloserTests {
         #expect(try await inner.dailyRows(day...day).isEmpty)
     }
 }
+
+extension DayCloserTests {
+    @Test func midnightWaitsForTheLastWindowEvenWhenTheDailyTimerFiresFirst() async throws {
+        let store = InMemoryFeatureStore()
+        let midnight = date(19, 0)
+        try await fill(store)
+        let buffer = RawEventBuffer()
+        let clock = WindowClock(buffer: buffer, extractors: [KeyboardExtractor()], store: store,
+                                calendar: Self.utc, sleepUntil: { _ in throw CancellationError() })
+        await clock.start(sensors: [.keyboard], at: date(18, 23, 55))
+        for i in 0..<10 {
+            await buffer.append(SensorSample(sensor: .keyboard, time: date(18, 23, 56).addingTimeInterval(Double(i)), kind: .keyDown))
+        }
+        let daily = DayCloser(extractors: [KeyboardExtractor()], store: store, clock: clock, calendar: Self.utc)
+        await daily.close(day: day)
+        await clock.closeWindow(at: midnight)
+        await clock.stop(at: midnight)
+        let key = try name("keyboard.day_key_count")
+        #expect(try await store.dailyRows(day...day).first?.values[key] == 60)
+        #expect(try await store.dailySummaries(day...day).first?.values[key] == 60)
+        #expect(try await store.featureRows(.keyboard, in: DateInterval(start: date(18, 0), end: midnight)).count == 3)
+    }
+}

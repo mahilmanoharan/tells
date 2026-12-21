@@ -261,3 +261,19 @@ struct SensorHubTests {
         await rig.hub.shutdown()
     }
 }
+
+extension SensorHubTests {
+    @Test func pauseBeforeLaunchPreventsEvenOneSensorStart() async {
+        let sensor = FakeSensor(.activity)
+        let rig = Rig(sensors: [sensor])
+        await rig.hub.setPaused(true)
+        await rig.hub.run()
+        await rig.hub.retryUnstarted()
+        #expect(sensor.startCount == 0)
+        #expect(await !rig.clock.isRunning)
+        await rig.hub.setPaused(false)
+        await rig.waitForEvents(1)
+        #expect(sensor.startCount == 1)
+        await rig.hub.shutdown()
+    }
+}

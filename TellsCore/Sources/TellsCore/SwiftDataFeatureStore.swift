@@ -36,38 +36,76 @@ public actor SwiftDataFeatureStore: FeatureStore {
 
     // MARK: Save
 
+    /// A failed edit must not become part of a later save on this shared context.
+    private func commit(_ changes: () throws -> Void) throws {
+        do {
+            try changes()
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+    }
+
     public func save(_ row: FeatureRow) async throws {
-        modelContext.insert(FeatureRowRecord(
-            sensor: row.sensor.rawValue, schemaVersion: row.schemaVersion, windowStart: row.windowStart,
-            utcOffsetMinutes: row.utcOffsetMinutes, day: row.day.yyyymmdd, coverageSeconds: row.coverageSeconds,
-            values: try Self.encode(row.values)))
-        try modelContext.save()
+        try commit {
+            modelContext.insert(FeatureRowRecord(
+                sensor: row.sensor.rawValue, schemaVersion: row.schemaVersion, windowStart: row.windowStart,
+                utcOffsetMinutes: row.utcOffsetMinutes, day: row.day.yyyymmdd, coverageSeconds: row.coverageSeconds,
+                values: try Self.encode(row.values)))
+        }
     }
 
     public func save(_ row: DailyRow) async throws {
-        let day = row.day.yyyymmdd
-        try modelContext.delete(model: DailyRowRecord.self, where: #Predicate { $0.day == day })
-        modelContext.insert(DailyRowRecord(
-            day: row.day.yyyymmdd,
-            schemaVersions: try JSONEncoder().encode(Dictionary(uniqueKeysWithValues: row.schemaVersions.map { ($0.key.rawValue, $0.value) })),
-            values: try Self.encode(row.values)))
-        try modelContext.save()
+        try commit { try put(row) }
     }
 
     public func save(_ summary: DailySummary) async throws {
+        try commit { try put(summary) }
+    }
+
+    public func saveDay(_ row: DailyRow, summary: DailySummary) async throws {
+        try commit {
+            try put(row)
+            try put(summary)
+        }
+    }
+
+    private func put(_ row: DailyRow) throws {
+        let day = row.day.yyyymmdd
+        let versions = Dictionary(uniqueKeysWithValues: row.schemaVersions.map { ($0.key.rawValue, $0.value) })
+        let values = try Self.encode(row.values)
+        let schema = try JSONEncoder().encode(versions)
+        if let record = try modelContext.fetch(FetchDescriptor<DailyRowRecord>(predicate: #Predicate { $0.day == day })).first {
+            record.schemaVersions = schema
+            record.values = values
+        } else {
+            modelContext.insert(DailyRowRecord(day: day, schemaVersions: schema, values: values))
+        }
+    }
+
+    private func put(_ summary: DailySummary) throws {
         let day = summary.day.yyyymmdd
-        try modelContext.delete(model: DailySummaryRecord.self, where: #Predicate { $0.day == day })
-        modelContext.insert(DailySummaryRecord(day: summary.day.yyyymmdd, values: try Self.encode(summary.values)))
-        try modelContext.save()
+        let values = try Self.encode(summary.values)
+        if let record = try modelContext.fetch(FetchDescriptor<DailySummaryRecord>(predicate: #Predicate { $0.day == day })).first {
+            record.values = values
+        } else {
+            modelContext.insert(DailySummaryRecord(day: day, values: values))
+        }
     }
 
     public func save(_ checkIn: CheckIn) async throws {
         let day = checkIn.day.yyyymmdd
-        try modelContext.delete(model: CheckInRecord.self, where: #Predicate { $0.day == day })
         let scores = Dictionary(uniqueKeysWithValues: checkIn.scores.map { ($0.key.rawValue, $0.value) })
-        modelContext.insert(CheckInRecord(day: checkIn.day.yyyymmdd, savedAt: checkIn.savedAt,
-                                          scores: try JSONEncoder().encode(scores)))
-        try modelContext.save()
+        let data = try JSONEncoder().encode(scores)
+        try commit {
+            if let record = try modelContext.fetch(FetchDescriptor<CheckInRecord>(predicate: #Predicate { $0.day == day })).first {
+                record.savedAt = checkIn.savedAt
+                record.scores = data
+            } else {
+                modelContext.insert(CheckInRecord(day: day, savedAt: checkIn.savedAt, scores: data))
+            }
+        }
     }
 
     // MARK: Read
@@ -122,19 +160,21 @@ public actor SwiftDataFeatureStore: FeatureStore {
     // MARK: Delete
 
     public func deleteExpired(today: TellsDay) async throws {
-        let limit = today.adding(days: -Retention.days).yyyymmdd   // a day below this is expired
-        try modelContext.delete(model: FeatureRowRecord.self, where: #Predicate { $0.day < limit })
-        try modelContext.delete(model: DailyRowRecord.self, where: #Predicate { $0.day < limit })
-        try modelContext.delete(model: CheckInRecord.self, where: #Predicate { $0.day < limit })
-        try modelContext.save()
+        try commit {
+            let limit = today.adding(days: -Retention.days).yyyymmdd   // a day below this is expired
+            try modelContext.delete(model: FeatureRowRecord.self, where: #Predicate { $0.day < limit })
+            try modelContext.delete(model: DailyRowRecord.self, where: #Predicate { $0.day < limit })
+            try modelContext.delete(model: CheckInRecord.self, where: #Predicate { $0.day < limit })
+        }
     }
 
     public func deleteAll() async throws {
-        try modelContext.delete(model: FeatureRowRecord.self)
-        try modelContext.delete(model: DailyRowRecord.self)
-        try modelContext.delete(model: DailySummaryRecord.self)
-        try modelContext.delete(model: CheckInRecord.self)
-        try modelContext.save()
+        try commit {
+            try modelContext.delete(model: FeatureRowRecord.self)
+            try modelContext.delete(model: DailyRowRecord.self)
+            try modelContext.delete(model: DailySummaryRecord.self)
+            try modelContext.delete(model: CheckInRecord.self)
+        }
     }
 
     // MARK: Helpers

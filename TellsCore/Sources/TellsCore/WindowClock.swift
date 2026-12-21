@@ -86,9 +86,7 @@ public actor WindowClock {
         await endLoop()
         await acquireCloseLock()
         defer { releaseCloseLock() }
-        if let start = windowStart, !running.isEmpty {
-            await close(window: DateInterval(start: start, end: max(start, time)), carryOver: false, nextWindowStart: nil)
-        }
+        await finishPeriods(through: time, stopping: true)
         running = []
         sensorStart = [:]
         windowStart = nil
@@ -116,8 +114,16 @@ public actor WindowClock {
         await acquireCloseLock()
         defer { releaseCloseLock() }
         if let generation, (Task.isCancelled || generation != loopGeneration) { return }
-        guard let start = windowStart, !running.isEmpty else { return }
-        await close(window: DateInterval(start: start, end: max(start, boundary)), carryOver: true, nextWindowStart: boundary)
+        await finishPeriods(through: boundary, stopping: false)
+    }
+
+    /// The caller holds the close lock. A delayed timer can cross more than one boundary.
+    private func finishPeriods(through boundary: Date, stopping: Bool) async {
+        while let start = windowStart, start < boundary, !running.isEmpty {
+            let end = min(nextBoundary(after: start), boundary)
+            let final = stopping && end == boundary
+            await close(window: DateInterval(start: start, end: end), carryOver: !final, nextWindowStart: final ? nil : end)
+        }
     }
 
     public var isRunning: Bool { windowStart != nil }
@@ -215,6 +221,6 @@ public actor WindowClock {
     }
 
     private func save(_ row: FeatureRow) async {
-        do { try await store.save(row) } catch { onSaveFailure(error) }
+        do { try await retryWrite { try await store.save(row) } } catch { onSaveFailure(error) }
     }
 }

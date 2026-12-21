@@ -15,6 +15,7 @@ struct OnboardingTests {
 
     private final class FakeStore: FirstStartStore {
         var onboardingShown = false
+        var collectionState: PauseState?
     }
 
     private func makeModel(
@@ -135,7 +136,7 @@ struct OnboardingTests {
             #expect(row.sentence == expected[row.kind]?.0)
             #expect(row.settingsURL.absoluteString == expected[row.kind]?.1)
         }
-        #expect(PermissionInfo.sharedSentence == "Tells also records when you use your Mac and which type of app is in front, never the app name.")
+        #expect(PermissionInfo.sharedSentence == "When you start collection, Tells measures Mac activity and app categories even without Input Monitoring. It keeps the results on this Mac.")
     }
 
     @Test func sentencesAreShortAndHaveNoMedicalWords() {

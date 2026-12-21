@@ -28,7 +28,7 @@ The package map in `CLAUDE.md` gives the targets. These rules apply:
 4. For each sensor, `WindowClock` takes the samples of the closed window from `RawEventBuffer`. It sends them to the `FeatureExtractor` of that sensor.
 5. The extractor returns a `FeatureVector`. `FeatureStore` saves it as one `FeatureRow`.
 6. `RawEventBuffer` deletes the samples of the closed window.
-7. At day close (00:00 midnight local time, DEC-19), `DailyFeatureExtractor` values make one `DailyRow` and one `DailySummary` for the closed day.
+7. At local midnight, DayCloser waits for WindowClock to finish the last period. The disk store saves the daily row and the summary together.
 8. `DriftDetector` reads each new keyboard `FeatureRow`. It gives the drift state to `AppModel`.
 9. `ModelProvider` gives predictions to the insight experiences. For a closed day, the input is its `DailyRow`. For today, the input is `TodayFeatures` (Section 2.5, DEC-16).
 
@@ -41,6 +41,9 @@ Only `FeatureRow`, `DailyRow`, `DailySummary` and `CheckIn` values go to disk (h
 - `AppModel` is one `@Observable` `@MainActor` class. The app makes it one time. Views read from it (check 3).
 
 ### 1.4 Stop and start
+- On first use, the sensors wait for **Start Collection**. This also applies if the previous version had no start setting. The app restores a pause before it starts any sensor (D-111).
+- The menu shows the active sensors. It counts overlapping periods once. If a background write fails twice, the menu shows a storage error (D-114).
+
 `SensorHub` stops all sensors and `WindowClock` on these events. It starts them again after the event ends.
 
 | Event | Source |
@@ -196,6 +199,7 @@ public protocol FeatureStore: FeatureReader {
     func save(_ row: FeatureRow) async throws
     func save(_ row: DailyRow) async throws
     func save(_ summary: DailySummary) async throws
+    func saveDay(_ row: DailyRow, summary: DailySummary) async throws
     func save(_ checkIn: CheckIn) async throws       // replaces the check-in of the same day
     func deleteExpired(today: TellsDay) async throws  // Section 4.3
     func deleteAll() async throws
@@ -419,12 +423,13 @@ Phase 5 tasks give the feature names. This table gives only the plan.
 - `coverageSeconds` is the time in the window that the sensor ran. Rows under 60 s are not saved (D-036).
 
 ### 4.3 Deletion
+- The app closes open forms before deletion. If the store is unavailable, the app reports the failure. The app does not delete exported files.
 - `deleteExpired(today:)` deletes each `FeatureRow`, `DailyRow` and `CheckIn` with a `day` before `today` minus 30 days (DEC-13).
 - It runs at app start and at each day close.
 - Menu bar "Delete all data" calls `deleteAll()` after one confirmation. It also deletes the model, the experience state and the daily summaries.
 
 ### 4.4 CSV export (P2.7)
-- The operator starts it from the menu bar. It writes 3 files to a folder that the operator selects with `NSOpenPanel`: `windows.csv`, `days.csv`, `checkins.csv` (D-043).
+- The operator starts it from the menu bar. It puts 3 files in a new private folder under the selected folder (D-112). The files are `windows.csv`, `days.csv`, `checkins.csv` (D-043).
 - Columns: `day`, `window_start` (ISO 8601 with offset), `sensor`, `schema_version`, `coverage_s`, then one column for each feature name. A missing value is an empty cell.
 - The export has no bundle IDs, no key data and no text.
 
@@ -466,6 +471,8 @@ design/experiences.md gives the full spec of each experience. This table gives t
 - Haptic week uses `CheckIn` values, not `DailySummary` values, because summaries have no labels (DEC-6).
 - Experiment "No Mac input after 22:00" uses `activity.late_input_min` of day D+1 for the evening of day D.
 
+The check-in form loads saved scores. The user must confirm score removal. If the date changes or another window changes the saved scores, reopen the form (D-113).
+
 ## 7. Permissions
 
 The onboarding screen (P1.4) shows one row for each permission that a registered sensor needs. Each row shows the sentence below, the status and a button.
@@ -476,7 +483,7 @@ The onboarding screen (P1.4) shows one row for each permission that a registered
 | Microphone (Phase 5) | `sound` | Tells listens for voices and laughter near you, and it deletes each sound sample at once without a recording. | `x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone` |
 | Bluetooth (Phase 5) | `crowd` | Tells counts the Bluetooth devices near your Mac, and it does not keep their names or IDs. | `x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth` |
 
-- `activity` and `appswitch` need no permission. The onboarding screen says (D-044): "Tells also records when you use your Mac and which type of app is in front, never the app name."
+- `activity` and `appswitch` need no permission. The onboarding screen says (D-044): "When you start collection, Tells measures Mac activity and app categories even without Input Monitoring. It keeps the results on this Mac."
 - No permission request starts before the user clicks the button.
 - If the user denies a permission, the app continues. The related experiences show the "Permission denied" state.
 

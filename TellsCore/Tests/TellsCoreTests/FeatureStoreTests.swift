@@ -200,3 +200,20 @@ struct WindowClockSwiftDataTests {
         #expect(rows.map(\.windowStart) == [t0])
     }
 }
+
+extension FeatureStoreTests {
+    @Test func failedSummaryCannotCommitPartOfADay() async throws {
+        let store = try SwiftDataFeatureStore.inMemory()
+        let key = try name("keyboard.day_key_count")
+        let row = DailyRow(day: today, schemaVersions: [.keyboard: 1], values: [key: 5])
+        let summary = DailySummary(day: today, values: [key: 5])
+        try await store.saveDay(row, summary: summary)
+        let changed = DailyRow(day: today, schemaVersions: [.keyboard: 1], values: [key: 7])
+        await #expect(throws: (any Error).self) {
+            try await store.saveDay(changed, summary: DailySummary(day: today, values: [key: .nan]))
+        }
+        try await store.save(CheckIn(day: today, savedAt: Date(), scores: [.mood: 4]))
+        #expect(try await store.dailyRows(today...today) == [row])
+        #expect(try await store.dailySummaries(today...today) == [summary])
+    }
+}
